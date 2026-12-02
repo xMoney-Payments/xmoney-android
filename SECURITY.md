@@ -4,7 +4,6 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 2.x     | Yes       |
 | 1.x     | Yes       |
 
 ## Reporting a vulnerability
@@ -45,4 +44,4 @@ Native card entry collects PAN + CVV in memory and sends them over HTTPS to xMon
 
 All SDK network calls use HTTPS to hardcoded xMoney hosts only (no cleartext, no merchant-supplied base URLs).
 
-Certificate pinning is **not** implemented in the SDK. For 1.x and 2.x we **accept** the residual risk that a compromised device trust store could enable MITM. Revisit pinning if the threat model or merchant compliance requirements change.
+Certificate pinning is **not** implemented in the SDK. For 1.x we **accept** the residual risk that a compromised device trust store could enable MITM. Revisit pinning if the threat model or merchant compliance requirements change.

@@ -23,7 +23,7 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 3
-        versionName = "2.0.0"
+        versionName = "1.2.0"
 
         buildConfigField(
             "String",
@@ -87,7 +87,7 @@ val useMavenSdk = providers.gradleProperty("useMavenSdk")
     .map { it.isEmpty() || it.equals("true", ignoreCase = true) }
     .orElse(false)
     .get()
-val publishedSdkVersion = "2.0.0"
+val publishedSdkVersion = "1.2.0"
 
 dependencies {
     if (useMavenSdk) {

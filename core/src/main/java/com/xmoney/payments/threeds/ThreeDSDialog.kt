@@ -73,7 +73,7 @@ class ThreeDSDialog : Fragment() {
     private val formParams: Map<String, String>
         get() = ThreeDSFormBody.fromBundle(requireArguments().getBundle(ARG_PARAMS))
 
-    /** Crypto pays on a Stripe page, so handoffs to an external app use wallet wording. */
+    /** Crypto pays on a hosted page, so handoffs to an external app use wallet wording. */
     private val isCrypto: Boolean
         get() = requireArguments().getBoolean(ARG_CRYPTO, false)
 

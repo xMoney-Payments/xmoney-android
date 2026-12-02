@@ -29,22 +29,31 @@ Crypto is part of Payment Sheet and Payment Element. Turn it on with `paymentMet
 
 ## Installation
 
-Latest release: **`2.0.0`** ([Maven Central](https://central.sonatype.com/search?q=g:com.xmoney))
+Latest release: **`1.2.0`** ([Maven Central](https://central.sonatype.com/search?q=g:com.xmoney))
 
 ```kotlin
 dependencies {
     // Drop-in sheet (includes Element + Google Pay at runtime)
-    implementation("com.xmoney:paymentsheet:2.0.0")
+    implementation("com.xmoney:paymentsheet:1.2.0")
 
     // Or pick surfaces:
-    // implementation("com.xmoney:paymentelement:2.0.0")
-    // implementation("com.xmoney:googlepay:2.0.0")   // required for wallet in Embedded
+    // implementation("com.xmoney:paymentelement:1.2.0")
+    // implementation("com.xmoney:googlepay:1.2.0")   // required for wallet in Embedded
 }
 ```
 
 `mavenCentral()` must be in your repositories.
 
 Put only a **publishable** `publicKey` (`pk_test_…` / `pk_live_…`) in the app. Create orders on **your server**. Never ship a secret API key.
+
+## Upgrading from 1.1
+
+1.2.0 changes the public API. The migration table is in [CHANGELOG.md](CHANGELOG.md).
+
+- `Appearance` replaces `AppearanceConfig`, `AppearanceColors`, `PrimaryButtonConfig`, `UserInterfaceStyle`, `OptionsConfig.style`, and `updateStyle`.
+- `EmbeddedPaymentController.payWithCard` and `paySavedCard` are internal. Use `confirm()` or the built-in Pay button.
+- `PaymentResult.Processing(transaction)` is a new subclass, and `PaymentError.InvalidCustomerDetails` has the code `CUSTOMER_DETAILS_INVALID`. Handle both in exhaustive `when` expressions.
+- The save-card checkbox starts unchecked. Nothing is saved unless the shopper ticks it.
 
 ## Checkout flow
 
@@ -362,7 +371,7 @@ Handoffs to a wallet app use wallet wording instead of bank wording.
 
 #### Crypto results
 
-The Stripe webhook is the source of truth for a crypto payment. The shopper stays on the hosted Stripe page until the payment is final, which can take from about 30 seconds to 5 minutes. The SDK does not extend its reconcile timings for crypto. When the shopper closes the page, the SDK reads the transaction. If `Transaction.cryptoTransactionStatus` is `PROCESSING` (the shopper submitted the transfer on-chain and it is waiting for confirmation), the SDK delivers `PaymentResult.Processing(transaction)` and consumes the order. A `SUCCEEDED` status that the transaction has not caught up with is reported the same way, and so is a result that cannot be read in time (poll timeout or failed status request) while the transfer is `PROCESSING`. The SDK stops there. Your backend polls the transaction (or waits for the webhook) for the final result.
+The payment webhook is the source of truth for a crypto payment. The shopper stays on the hosted crypto page until the payment is final, which can take from about 30 seconds to 5 minutes. The SDK does not extend its reconcile timings for crypto. When the shopper closes the page, the SDK reads the transaction. If `Transaction.cryptoTransactionStatus` is `PROCESSING` (the shopper submitted the transfer on-chain and it is waiting for confirmation), the SDK delivers `PaymentResult.Processing(transaction)` and consumes the order. A `SUCCEEDED` status that the transaction has not caught up with is reported the same way, and so is a result that cannot be read in time (poll timeout or failed status request) while the transfer is `PROCESSING`. The SDK stops there. Your backend polls the transaction (or waits for the webhook) for the final result.
 
 Any other crypto status (`REQUIRES_ACTION`, `REQUIRES_PAYMENT_METHOD`, and so on) still delivers `PaymentResult.Canceled`. A `Canceled` can still settle if the transfer started after the check, so confirm the order from your backend (webhook), not from `PaymentResult.Canceled`.
 

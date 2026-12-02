@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [2.0.0]
+## [1.2.0] - 2026-12-02
 
 ### Breaking changes
 
@@ -21,7 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Migration
 
-| 1.x | 2.0 |
+| 1.1 | 1.2 |
 | --- | --- |
 | `OptionsConfig(appearance = AppearanceConfig(colors = …))` | `OptionsConfig(appearance = Appearance(brandColor = …, accentColor = …, backgroundColor = …))` |
 | `AppearanceConfig.colorsLight` / `colorsDark` | `Appearance.overrides` for the exact colors you need, or `colorScheme` to force a scheme |
@@ -50,7 +50,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `PaymentConfig.customerDetails` collects shopper details for card and Google Pay. The field list comes from the account, or from `fields` when set. `defaultValues` prefills the card form. Card, saved-card, and crypto Pay stay blocked until the details are valid when `customerDetails.card` is on. A new order rechecks an open details page. Google Pay requests the billing contact. A missing required field fails with `PaymentError.InvalidCustomerDetails`.
 - `PaymentConfig.paymentMethods.crypto`. Off unless enabled. Continue opens the hosted page.
-- **Crypto results.** The Stripe webhook is the source of truth for a crypto payment. The shopper stays on the hosted page until the payment is final (about 30 seconds to 5 minutes). `PaymentResult.Canceled` after closing the page can still settle if the transfer had already started; confirm the order from your backend. Crypto is offered only for a purchase order in auth-and-capture mode; it is hidden for verify-card, recurring, and auth-only orders, and a direct crypto confirm is refused without consuming the order (`PaymentError.MethodUnavailable`).
+- **Crypto results.** The payment webhook is the source of truth for a crypto payment. The shopper stays on the hosted page until the payment is final (about 30 seconds to 5 minutes). `PaymentResult.Canceled` after closing the page can still settle if the transfer had already started; confirm the order from your backend. Crypto is offered only for a purchase order in auth-and-capture mode; it is hidden for verify-card, recurring, and auth-only orders, and a direct crypto confirm is refused without consuming the order (`PaymentError.MethodUnavailable`).
 - Wallet wording for crypto handoffs to an external app, in all six locales.
 - Accessibility: submit label wraps to two lines, option rows are announced as radio buttons with their selected state, the details entry row is a button that announces its error, and the country, region, and phone-prefix rows have labels. The crypto option uses a vector icon instead of the ₿ glyph.
 - Sheet content respects the navigation-bar inset.

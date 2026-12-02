@@ -44,7 +44,7 @@ interface ThreeDSPresenter {
         formMethod: String = "GET",
         params: Map<String, String> = emptyMap(),
         onShown: () -> Unit = {},
-        /** Crypto pays on a Stripe page; wallet wording is used for external-app handoffs. */
+        /** Crypto pays on a hosted page; wallet wording is used for external-app handoffs. */
         isCrypto: Boolean = false,
     ): ThreeDSChallengeEnd
     fun dismissThreeDS()
