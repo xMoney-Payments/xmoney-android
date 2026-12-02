@@ -8,20 +8,17 @@ plugins {
     alias(libs.plugins.dokka) apply false
 }
 
+// The contract vectors live in test-vectors/test-vectors.json and are added to every module's test
+// resources. This guards against a module growing its own diverging copy again.
 tasks.register("checkTestVectors") {
-    val copies = listOf(
-        "core/src/test/resources/test-vectors.json",
-        "paymentelement/src/test/resources/test-vectors.json",
-        "paymentsheet/src/test/resources/test-vectors.json",
-        "test-vectors/test-vectors.json",
-    ).map { layout.projectDirectory.file(it) }
-    inputs.files(copies)
+    val shared = layout.projectDirectory.file("test-vectors/test-vectors.json")
+    val strays = listOf("core", "paymentelement", "paymentsheet", "googlepay")
+        .map { layout.projectDirectory.file("$it/src/test/resources/test-vectors.json") }
+    inputs.files(shared)
     doLast {
-        val bytes = copies.map { it.asFile.readBytes() }
-        bytes.drop(1).forEachIndexed { index, copy ->
-            if (!copy.contentEquals(bytes.first())) {
-                throw GradleException("test-vectors.json copies differ: ${copies[index + 1].asFile}")
-            }
+        if (!shared.asFile.isFile) throw GradleException("Missing shared ${shared.asFile}")
+        strays.filter { it.asFile.exists() }.forEach {
+            throw GradleException("Remove ${it.asFile}: test-vectors.json is shared from test-vectors/")
         }
     }
 }

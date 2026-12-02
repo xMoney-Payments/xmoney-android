@@ -1,6 +1,7 @@
 package com.xmoney.payments.engine
 
 import com.xmoney.payments.config.PaymentEnvironment
+import com.xmoney.payments.config.SdkLog
 import com.xmoney.payments.config.ResolvedPaymentConfig
 import com.xmoney.payments.customerdetails.CustomerDetails
 import com.xmoney.payments.customerdetails.CustomerDetailsInput
@@ -28,12 +29,12 @@ import com.xmoney.payments.service.TransactionService
 import com.xmoney.payments.util.DeviceMetadata
 
 import android.content.Context
-import android.util.Log
 import androidx.annotation.RestrictTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
@@ -43,6 +44,8 @@ interface ThreeDSPresenter {
         formMethod: String = "GET",
         params: Map<String, String> = emptyMap(),
         onShown: () -> Unit = {},
+        /** Crypto pays on a Stripe page; wallet wording is used for external-app handoffs. */
+        isCrypto: Boolean = false,
     ): ThreeDSChallengeEnd
     fun dismissThreeDS()
 }
@@ -56,6 +59,18 @@ data class SheetState(
     val googlePayAllowedPaymentMethods: String? = null,
     val googlePayReady: Boolean = false,
     val nameCheckValidationEnabled: Boolean = false,
+    /** Site `/config` returned `cryptoEnabled`. Combined with the merchant crypto flag before showing Pay with crypto. */
+    val cryptoEnabled: Boolean = false,
+    /**
+     * The order type can be paid with crypto: a purchase in auth-and-capture mode. Verify-card,
+     * recurring and auth-only orders are rejected by the backend, so the option is hidden.
+     */
+    val cryptoOrderSupported: Boolean = true,
+    /**
+     * Customer details are requested for cards but `/inline-checkout/fields` failed twice. Card,
+     * saved-card and crypto pay stay disabled. Google Pay does not need the fields.
+     */
+    val customerDetailsUnavailable: Boolean = false,
     val customerDetailsVisibility: CustomerDetailsVisibility = CustomerDetailsVisibility.Inactive,
     /** Card-form prefill. Empty when no defaults apply. Google Pay does not read this. */
     val customerDetailsDefaults: CustomerDetailsInput = CustomerDetailsInput(),
@@ -73,6 +88,7 @@ class PaymentEngine(
     private val appContext = context.applicationContext
 
     init {
+        SdkLog.configure(appContext)
         DeviceMetadata.prepare(appContext)
     }
 
@@ -93,6 +109,8 @@ class PaymentEngine(
 
     private var sessionToken: String = ""
     private var nameCheckValidationEnabled: Boolean = false
+    private var cryptoEnabled: Boolean = false
+    private var customerDetailsUnavailable: Boolean = false
     private var cachedOrderInfo: OrderPayloadInfo? = null
     private val cachedWalletParams = mutableMapOf<String, WalletParams>()
 
@@ -126,15 +144,23 @@ class PaymentEngine(
 
         val siteConfig = configTask.await()
         nameCheckValidationEnabled = siteConfig.nameCheckValidationEnabled
+        cryptoEnabled = siteConfig.cryptoEnabled
+        if (config.paymentMethods.crypto.enabled && !siteConfig.cryptoEnabled) {
+            SdkLog.e(
+                "xMoney payment",
+                "Crypto is enabled in PaymentConfig but /config did not return cryptoEnabled. Hiding Pay with crypto.",
+            )
+        }
         walletTask.await()
         val fetched = fieldsTask.await()
-        if (fetched.unavailable && config.customerDetails.card) {
-            throw PaymentError.Load(PaymentError.GENERIC_LOAD)
+        customerDetailsUnavailable = fetched.unavailable && config.customerDetails.card
+        if (customerDetailsUnavailable) {
+            SdkLog.w("customer-details", "[customer-details] /inline-checkout/fields is unavailable. Card and crypto pay are disabled.")
         }
         val visibility = CustomerDetailsVisibility.resolve(fetched.fields)
         customerDetailsVisibility = visibility
         if (config.customerDetails.fields == null && config.customerDetails.anyEnabled && !visibility.isActive) {
-            Log.w(
+            SdkLog.w(
                 "customer-details",
                 "[customer-details] Collection is enabled but /inline-checkout/fields returned no requested fields.",
             )
@@ -147,6 +173,9 @@ class PaymentEngine(
             savedCards = cardsTask.await(),
             googlePayAvailable = config.paymentMethods.googlePay.enabled && googlePayConfigured,
             nameCheckValidationEnabled = nameCheckValidationEnabled,
+            cryptoEnabled = cryptoEnabled,
+            cryptoOrderSupported = orderInfo.allowsCrypto,
+            customerDetailsUnavailable = customerDetailsUnavailable,
             customerDetailsVisibility = visibility,
             customerDetailsDefaults = defaults,
         )
@@ -158,7 +187,7 @@ class PaymentEngine(
         if (override != null) {
             val fields = CustomerDetailsResolver.inlineCheckoutFields(override)
             if (fields.isEmpty()) {
-                Log.w(
+                SdkLog.w(
                     "customer-details",
                     "[customer-details] customerDetails.fields has every field disabled.",
                 )
@@ -168,8 +197,17 @@ class PaymentEngine(
         return inlineFields.getFields(sessionToken)
     }
 
+    /** Customer details are collected for this payment: requested for cards and the fields are active. */
+    private val collectsCustomerDetails: Boolean
+        get() = config.customerDetails.card && customerDetailsVisibility.isActive
+
+    /**
+     * Runs before any network call, so a failure never consumes the order
+     * ([PaymentError.InvalidCustomerDetails] is a local refusal).
+     */
     private fun requireCustomerDetails(input: CustomerDetailsInput?) {
-        if (!config.customerDetails.card || !customerDetailsVisibility.isActive) return
+        if (customerDetailsUnavailable) throw PaymentError.InvalidCustomerDetails()
+        if (!collectsCustomerDetails) return
         val details = input ?: throw PaymentError.InvalidCustomerDetails()
         if (!CustomerDetailsValidator.isValid(details, customerDetailsVisibility)) {
             throw PaymentError.InvalidCustomerDetails()
@@ -177,7 +215,7 @@ class PaymentEngine(
     }
 
     private fun wireCustomerDetails(input: CustomerDetailsInput?): Map<String, String>? {
-        if (input == null || !config.customerDetails.card || !customerDetailsVisibility.isActive) return null
+        if (input == null || !collectsCustomerDetails) return null
         return CustomerDetails.apiPayloadFromForm(input, customerDetailsVisibility)
     }
 
@@ -247,13 +285,20 @@ class PaymentEngine(
         presenter: ThreeDSPresenter,
         customerDetails: CustomerDetailsInput? = null,
     ): EngineResult {
+        // A load-time gate only. These refusals happen before any network call and do not consume the order.
+        if (!config.paymentMethods.crypto.enabled || !cryptoEnabled) {
+            throw PaymentError.MethodUnavailable(PaymentError.CRYPTO_NOT_ENABLED)
+        }
+        if (!orderInfo().allowsCrypto) {
+            throw PaymentError.MethodUnavailable(PaymentError.CRYPTO_UNSUPPORTED_ORDER)
+        }
         requireCustomerDetails(customerDetails)
         val fields = payment.cryptoFields(
             config.orderPayload,
             config.orderChecksum,
             wireCustomerDetails(customerDetails),
         )
-        return submit(fields, presenter)
+        return submit(fields, presenter, isCrypto = true)
     }
 
     suspend fun walletParams(walletType: String): WalletParams {
@@ -271,7 +316,11 @@ class PaymentEngine(
      */
     var onPending: ((PendingPayment?) -> Unit)? = null
 
-    private suspend fun submit(fields: Map<String, String>, presenter: ThreeDSPresenter): EngineResult {
+    private suspend fun submit(
+        fields: Map<String, String>,
+        presenter: ThreeDSPresenter,
+        isCrypto: Boolean = false,
+    ): EngineResult {
         val response = payment.confirmPayment(fields)
         val parsed = payment.parse(response)
 
@@ -289,6 +338,7 @@ class PaymentEngine(
                         submission,
                         transactionId,
                         presenter,
+                        isCrypto,
                     )
                 }
                 is PaymentSubmissionResult.Redirect -> resolveByPolling(parsed.transactionId)
@@ -299,11 +349,21 @@ class PaymentEngine(
 
     /** Polls a payment whose screen was destroyed. The challenge page is gone, so the wait is short. */
     suspend fun resume(pending: PendingPayment): EngineResult = settlePending {
-        val tx = transactions.poll(
-            pending.transactionId,
-            pending.sessionToken,
-            timeoutMs = RECOVERY_POLL_TIMEOUT_MS,
-        )
+        val tx = try {
+            transactions.poll(
+                pending.transactionId,
+                pending.sessionToken,
+                timeoutMs = RECOVERY_POLL_TIMEOUT_MS,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // A crypto transfer that is on-chain is reported as processing, not as a failed recovery.
+            val fallback = fetchTransactionBounded(
+                fetchTransaction = { transactions.getTransaction(pending.transactionId, pending.sessionToken) },
+            )?.let { cryptoFallbackResult(it) }
+            return@settlePending fallback ?: throw e
+        }
         resultFromTransaction(tx)
     }
 
@@ -326,10 +386,28 @@ class PaymentEngine(
         return resultFromTransaction(tx)
     }
 
+    /** Running out of time must not turn an on-chain crypto payment into a failure. */
+    private suspend fun pollOrCryptoFallback(transactionId: String, isCrypto: Boolean): EngineResult =
+        try {
+            resolveByPolling(transactionId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val fallback = if (isCrypto) {
+                fetchTransactionBounded(
+                    fetchTransaction = { transactions.getTransaction(transactionId, sessionToken) },
+                )?.let { cryptoFallbackResult(it) }
+            } else {
+                null
+            }
+            fallback ?: throw e
+        }
+
     private suspend fun handleThreeDSWithBackgroundRefresh(
         challenge: PaymentSubmissionResult.Needs3DS,
         transactionId: String,
         presenter: ThreeDSPresenter,
+        isCrypto: Boolean = false,
     ): EngineResult = coroutineScope {
         val shown = CompletableDeferred<Unit>()
         val threeDSDeferred = async {
@@ -338,12 +416,23 @@ class PaymentEngine(
                 challenge.formMethod,
                 challenge.params,
                 onShown = { shown.complete(Unit) },
+                isCrypto = isCrypto,
             )
         }
-        val pollDeferred = async {
+        // Not an `async`: a failed poll would cancel this scope before the reconcile could read it.
+        val pollDeferred = CompletableDeferred<EngineResult>()
+        val pollJob = launch {
             shown.await()
-            resolveByPolling(transactionId)
+            try {
+                pollDeferred.complete(pollOrCryptoFallback(transactionId, isCrypto))
+            } catch (e: CancellationException) {
+                pollDeferred.cancel()
+                throw e
+            } catch (e: Throwable) {
+                pollDeferred.completeExceptionally(e)
+            }
         }
+        pollDeferred.invokeOnCompletion { if (pollDeferred.isCancelled) pollJob.cancel() }
         try {
             select {
                 pollDeferred.onAwait { result ->
@@ -362,12 +451,13 @@ class PaymentEngine(
                             graceMs = followUp.graceMs,
                         )
                         is ThreeDSChallengeFollowUp.ThrowUnlessComplete -> {
-                            val tx = runCatching {
-                                transactions.getTransaction(transactionId, sessionToken)
-                            }.getOrNull()
+                            val tx = fetchTransactionBounded(
+                                fetchTransaction = { transactions.getTransaction(transactionId, sessionToken) },
+                            )
                             pollDeferred.cancel()
-                            if (tx != null && isTransactionComplete(tx)) {
-                                resultFromTransaction(tx)
+                            val settled = tx?.let { cryptoFallbackResult(it) }
+                            if (settled != null) {
+                                settled
                             } else {
                                 throw PaymentError.ThreeDS(followUp.message)
                             }
@@ -385,6 +475,7 @@ class PaymentEngine(
             }
         } finally {
             pollDeferred.cancel()
+            pollJob.cancel()
             threeDSDeferred.cancel()
         }
     }

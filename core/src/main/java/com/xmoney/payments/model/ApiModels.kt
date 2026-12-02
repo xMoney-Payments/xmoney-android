@@ -13,6 +13,7 @@ data class SiteConfig(
     val whitelabelPaymentForm: Boolean = false,
     val checkNameWithoutSaveCard: Boolean = false,
     val nameCheckValidationEnabled: Boolean = false,
+    val cryptoEnabled: Boolean = false,
 ) {
     companion object {
         internal fun fromApiMap(map: Map<String, Any?>): SiteConfig =
@@ -20,6 +21,7 @@ data class SiteConfig(
                 whitelabelPaymentForm = map["whitelabelPaymentForm"] == true,
                 checkNameWithoutSaveCard = map["checkNameWithoutSaveCard"] == true,
                 nameCheckValidationEnabled = map["nameCheckValidationEnabled"] == true,
+                cryptoEnabled = map["cryptoEnabled"] == true,
             )
     }
 }

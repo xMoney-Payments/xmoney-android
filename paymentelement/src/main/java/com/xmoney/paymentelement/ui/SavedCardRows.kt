@@ -82,27 +82,54 @@ internal fun SavedCardsSummaryRow(
             }
         }
         Column(modifier = Modifier.weight(1f)) {
-            SheetText(
-                if (card == null) {
-                    Strings.text("sheet.savedCards", locale)
-                } else {
-                    "${savedCardIssuerLabel(card)} ${savedCardMaskedNumber(card)}"
-                },
-                theme = theme,
-                fontSize = 16f,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = SheetTracking,
-                lineHeight = 24f,
-            )
+            if (card == null) {
+                SheetText(
+                    Strings.text("sheet.savedCards", locale),
+                    theme = theme,
+                    fontSize = 16f,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = SheetTracking,
+                    lineHeight = 24f,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SheetText(
+                        savedCardIssuerLabel(card),
+                        theme = theme,
+                        modifier = Modifier.weight(1f, fill = false),
+                        fontSize = 16f,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = SheetTracking,
+                        lineHeight = 24f,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    SheetText(
+                        savedCardMaskedNumber(card),
+                        theme = theme,
+                        fontSize = 16f,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = SheetTracking,
+                        lineHeight = 24f,
+                        maxLines = 1,
+                    )
+                }
+            }
             if (subtitle.isNotEmpty()) {
                 SheetText(
                     subtitle,
                     theme = theme,
-                        color = theme.metaText,
-                        fontSize = 14f,
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = 16f,
-                    )
+                    color = theme.metaText,
+                    fontSize = 14f,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 16f,
+                )
             }
         }
         Image(

@@ -1,5 +1,6 @@
 package com.xmoney.example.playground
 
+import com.xmoney.example.isLocalRefusal
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xmoney.example.BuildConfig
-import com.xmoney.example.SAMPLE_AMOUNT_MINOR
 import com.xmoney.example.backend.DemoCheckoutBackend
 import com.xmoney.example.formatMoney
 import com.xmoney.example.theme.ExampleRadii
@@ -95,7 +95,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val AMOUNT_STEP_MINOR = 500L
-private const val AMOUNT_MIN_MINOR = 500L
+/** €4.99, so a €5 step from 4.99 / 9.99 / 14.99 never snaps up to a round €5.00. */
+private const val AMOUNT_MIN_MINOR = 499L
+private const val PLAYGROUND_AMOUNT_MINOR = 499L
 
 @Composable
 fun DemoCheckoutScreen(
@@ -134,7 +136,7 @@ fun DemoCheckoutScreen(
     var walletType by remember { mutableStateOf(playgroundWalletTypeOptions.first()) }
     var walletRadius by remember { mutableFloatStateOf(26f) }
     var mode by remember { mutableStateOf(IntegrationMode.PaymentSheet) }
-    var amountMinor by remember { mutableLongStateOf(SAMPLE_AMOUNT_MINOR) }
+    var amountMinor by remember { mutableLongStateOf(PLAYGROUND_AMOUNT_MINOR) }
 
     var lastResult by remember { mutableStateOf<PaymentResult?>(null) }
     var inlineOrderConsumed by remember { mutableStateOf(false) }
@@ -281,6 +283,8 @@ fun DemoCheckoutScreen(
 
     fun handleInlineResult(result: PaymentResult) {
         lastResult = result
+        // Refused before anything was sent: the order is still usable.
+        if (isLocalRefusal(result)) return
         pendingOrder = null
         ready = false
         inlineOrderConsumed = true

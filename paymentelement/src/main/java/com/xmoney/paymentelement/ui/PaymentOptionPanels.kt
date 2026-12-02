@@ -1,5 +1,6 @@
 package com.xmoney.paymentelement.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -17,8 +19,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.xmoney.paymentelement.R
 import com.xmoney.paymentelement.theme.CheckoutTheme
 import com.xmoney.payments.config.Strings
 
@@ -66,7 +76,11 @@ private fun PaymentOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(theme.rowRadius))
-            .pressScaleClickable(enabled = enabled && !selected, onClick = onClick)
+            .pressScaleClickable(enabled = enabled, onClick = { if (!selected) onClick() })
+            .semantics(mergeDescendants = true) {
+                role = Role.RadioButton
+                this.selected = selected
+            }
             .padding(PaymentRowContentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -177,13 +191,13 @@ private fun CryptoChip(theme: CheckoutTheme) {
             .background(theme.accentIconBackground),
         contentAlignment = Alignment.Center,
     ) {
-        SheetText(
-            "\u20BF",
-            theme = theme,
-            color = theme.iconBrand,
-            fontSize = 18f,
-            fontWeight = FontWeight.Bold,
-            lineHeight = null,
+        Image(
+            painter = painterResource(R.drawable.xmoney_ic_bitcoin),
+            contentDescription = null,
+            modifier = Modifier
+                .size(20.dp)
+                .clearAndSetSemantics { },
+            colorFilter = ColorFilter.tint(theme.iconBrand),
         )
     }
 }

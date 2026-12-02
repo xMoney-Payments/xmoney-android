@@ -6,11 +6,15 @@ sealed class PaymentError(
 ) : Exception(message) {
     class Network(message: String = GENERIC_NETWORK) : PaymentError("NETWORK_ERROR", message)
     class Session(message: String = "Missing session token") : PaymentError("SESSION_ERROR", message)
-    open class Payment(message: String) : PaymentError("PAYMENT_ERROR", message)
+    open class Payment @JvmOverloads constructor(message: String, code: String = "PAYMENT_ERROR") : PaymentError(code, message)
 
     /** `updateOrder` asked for a different order while a charge was in flight. */
     class PaymentInProgress : Payment(PAYMENT_IN_PROGRESS)
-    class InvalidCustomerDetails : Payment(INVALID_CUSTOMER_DETAILS)
+    /** Refused before any request, so the order stays usable. */
+    class InvalidCustomerDetails : Payment(INVALID_CUSTOMER_DETAILS, CUSTOMER_DETAILS_INVALID_CODE)
+
+    /** A payment method that does not apply to this site or order. Refused before any request. */
+    class MethodUnavailable(message: String) : Payment(message)
     class ThreeDS(message: String = "Missing 3DS URL") : PaymentError("THREE_DS_ERROR", message)
     class PollTimeout(message: String = "Polling timed out") : PaymentError("POLL_TIMEOUT", message)
     class InvalidKey(message: String = "Invalid public key") : PaymentError("INVALID_PUBLIC_KEY", message)
@@ -32,8 +36,12 @@ sealed class PaymentError(
     }
 
     companion object {
+        /** Same code as iOS `PaymentError.invalidCustomerDetails`. */
+        const val CUSTOMER_DETAILS_INVALID_CODE = "CUSTOMER_DETAILS_INVALID"
         const val NAME_CHECK_NOT_ENABLED =
             "Card holder name verification is not enabled for this site. Remove card holder verification or contact support."
+        const val CRYPTO_NOT_ENABLED = "Crypto payments are not enabled for this site."
+        const val CRYPTO_UNSUPPORTED_ORDER = "Crypto payments are not available for this order type."
         const val VERIFICATION_REJECTED =
             "Card owner verification rejected by cardOwnerVerificationCallback"
 
@@ -52,6 +60,8 @@ sealed class PaymentError(
             PAYMENT_IN_PROGRESS,
             INVALID_CUSTOMER_DETAILS,
             NAME_CHECK_NOT_ENABLED,
+            CRYPTO_NOT_ENABLED,
+            CRYPTO_UNSUPPORTED_ORDER,
             VERIFICATION_REJECTED,
             "Missing session token",
             "Missing 3DS URL",
@@ -82,6 +92,7 @@ sealed class PaymentError(
             "NETWORK_ERROR" -> Network(message)
             "SESSION_ERROR" -> Session(message)
             "PAYMENT_ERROR" -> Payment(message)
+            CUSTOMER_DETAILS_INVALID_CODE -> InvalidCustomerDetails()
             "THREE_DS_ERROR" -> ThreeDS(message)
             "POLL_TIMEOUT" -> PollTimeout(message)
             "INVALID_PUBLIC_KEY" -> InvalidKey(message)

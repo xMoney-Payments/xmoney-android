@@ -214,6 +214,10 @@ class PaymentSession(
         } catch (e: CancellationException) {
             isProcessing = false
             throw e
+        } catch (e: PaymentError.InvalidCustomerDetails) {
+            refusedLocally(e)
+        } catch (e: PaymentError.MethodUnavailable) {
+            refusedLocally(e)
         } catch (e: PaymentError) {
             finishFailed(e)
         } catch (e: Exception) {
@@ -234,6 +238,12 @@ class PaymentSession(
         if (OrderConsumption.shouldConsume(result.status, didAuthorize)) {
             isOrderConsumed = true
         }
+    }
+
+    /** The engine refused before any request, so the order is not consumed and the shopper can retry. */
+    private fun refusedLocally(error: PaymentError): EngineResult {
+        isProcessing = false
+        return EngineResult.failed(error)
     }
 
     private fun finishFailed(error: PaymentError): EngineResult {

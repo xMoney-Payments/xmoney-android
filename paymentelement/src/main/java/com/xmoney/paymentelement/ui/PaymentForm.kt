@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -120,17 +121,14 @@ fun PaymentForm(
     isOrderConsumed: Boolean = false,
     isUpdatingOrder: Boolean = false,
     onBindSubmit: ((() -> Unit) -> Unit)? = null,
+    /** Called when a submit arrives while the account's field list could not be loaded (via `confirm()`). */
+    onSubmitBlocked: () -> Unit = {},
     surfaceEpoch: Int = 0,
     onSurfaceDrawn: () -> Unit = {},
+    /** The sheet resolves the theme once and passes it down. Embedded callers leave it null. */
+    themeOverride: CheckoutTheme? = null,
 ) {
-    val isDark = UIHelpers.isDarkMode(config, isSystemInDarkTheme())
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val fontScale = androidx.compose.ui.platform.LocalConfiguration.current.fontScale
-    val contentSizeScale = maxOf(fontScale, 1f)
-    val increasedContrast = rememberIncreasedContrast()
-    val theme = remember(config, isDark, contentSizeScale, increasedContrast) {
-        CheckoutTheme.resolve(config, isDark, contentSizeScale, increasedContrast)
-    }
+    val theme = themeOverride ?: rememberCheckoutTheme(config)
     val hasSavedCards = state.savedCards.isNotEmpty()
     val embedded = header == null
     val horizontalPadding = if (embedded) 0.dp else SheetContentHorizontalPadding
@@ -152,7 +150,11 @@ fun PaymentForm(
     var cardFormValid by remember { mutableStateOf(false) }
     var showCardErrors by remember { mutableStateOf(false) }
     val needsDetails = config.customerDetails.card && state.customerDetailsVisibility.isActive
-    val detailsState = remember(config.card.validationMode) {
+    // Survives rotation and process death. Only the contact and address fields are saved, never card data.
+    val detailsState = rememberSaveable(
+        config.card.validationMode,
+        saver = personalDetailsFormStateSaver(state.customerDetailsVisibility, config.card.validationMode),
+    ) {
         PersonalDetailsFormState(state.customerDetailsVisibility, config.card.validationMode).apply {
             val defaults = if (config.customerDetails.card) state.customerDetailsDefaults else CustomerDetailsInput()
             adoptDefaults(defaults, state.customerDetailsVisibility)
@@ -215,7 +217,9 @@ fun PaymentForm(
             pendingDeleteId = null
         }
     }
-    val showCrypto = config.paymentMethods.crypto.enabled
+    val showCrypto = config.paymentMethods.crypto.enabled && state.cryptoEnabled && state.cryptoOrderSupported
+    // Fields failed to load: card, saved-card and crypto pay stay off. Google Pay does not need them.
+    val fieldsUnavailable = state.customerDetailsUnavailable
     LaunchedEffect(showCrypto) {
         if (!showCrypto && selectedMethod == PaymentMethod.Crypto) {
             selectedMethod = if (hasSavedCards) PaymentMethod.SavedCard else PaymentMethod.NewCard
@@ -249,6 +253,10 @@ fun PaymentForm(
     val detailsOnScreenState = rememberUpdatedState(detailsOnScreen)
 
     val paySelected: () -> Unit = paySelected@{
+        if (fieldsUnavailable) {
+            onSubmitBlocked()
+            return@paySelected
+        }
         val detailsReady = !needsDetails || detailsState.completed
         if (needsDetails && !detailsReady) {
             if (isEditingSavedCards) isEditingSavedCards = false
@@ -279,19 +287,10 @@ fun PaymentForm(
         if (hostConfirmPays(pageOpen, valid)) paySelected()
     }
 
-    DisposableEffect(
-        onBindSubmit,
-        hasSavedCards,
-        selectedMethod,
-        selectedSavedId,
-        cardFormValid,
-        cardInput,
-        interactionEnabled,
-        showingDetails,
-        detailsState.completed,
-        needsDetails,
-    ) {
-        onBindSubmit?.invoke(submitSelected)
+    // Bound once per host. The bound lambda always runs the latest submit, so no state key rebinds it.
+    val latestSubmit by rememberUpdatedState(submitSelected)
+    DisposableEffect(onBindSubmit) {
+        onBindSubmit?.invoke { latestSubmit() }
         onDispose { onBindSubmit?.invoke {} }
     }
 
@@ -653,6 +652,14 @@ fun PaymentForm(
                     }
                 }
 
+                if (fieldsUnavailable && !isEditingSavedCards) {
+                    ErrorBadgeMessage(
+                        Strings.text("sheet.fieldsUnavailable", config.options.locale),
+                        theme,
+                        topPadding = 12.dp,
+                    )
+                }
+
                 if (showCrypto && !isEditingSavedCards) {
                     Spacer(modifier = Modifier.height(12.dp))
                     CryptoOptionPanel(
@@ -727,6 +734,7 @@ fun PaymentForm(
             continueMode = detailsOnScreen,
             editingSavedCards = isEditingSavedCards,
             cryptoMode = selectedMethod == PaymentMethod.Crypto,
+            payBlocked = fieldsUnavailable && !isEditingSavedCards && !detailsOnScreen,
             modifier = if (embedded) Modifier else Modifier.background(theme.background),
         )
         }
@@ -921,6 +929,7 @@ private fun PaymentFormFooter(
     continueMode: Boolean = false,
     editingSavedCards: Boolean = false,
     cryptoMode: Boolean = false,
+    payBlocked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val detailsFooter = continueMode
@@ -957,7 +966,7 @@ private fun PaymentFormFooter(
                 theme = theme,
                 title = payTitle,
                 locale = config.options.locale,
-                enabled = interactionEnabled,
+                enabled = interactionEnabled && !payBlocked,
                 isProcessing = isProcessing,
                 awaitingCancelCheck = awaitingCancelCheck,
                 onClick = onSubmit,

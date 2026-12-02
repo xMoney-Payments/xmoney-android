@@ -25,11 +25,14 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Test vector copies match
+      - name: Shared test vectors
         run: ./gradlew checkTestVectors --stacktrace
 
       - name: Run unit tests
         run: ./gradlew :core:test :googlepay:test :paymentelement:test :paymentsheet:test :example:testDebugUnitTest --stacktrace
+
+      - name: Lint (API level checks)
+        run: ./gradlew :core:lintDebug :paymentelement:lintDebug :paymentsheet:lintDebug :googlepay:lintDebug --stacktrace
 
       - name: Assemble example app
         run: ./gradlew :example:assembleDebug --stacktrace

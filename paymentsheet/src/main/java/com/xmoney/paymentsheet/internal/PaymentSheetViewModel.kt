@@ -31,8 +31,10 @@ class PaymentSheetViewModel(
     var onComplete: (EngineResult) -> Unit = {}
 
     private var completed = false
+    private data class ThemeInputs(val isDark: Boolean, val contentSizeScale: Float, val increasedContrast: Boolean)
+
     private var cachedTheme: CheckoutTheme? = null
-    private var lastThemeDark: Boolean? = null
+    private var cachedThemeInputs: ThemeInputs? = null
 
     init {
         session.onPendingChanged = { savedStateHandle[KEY_PENDING] = it }
@@ -47,12 +49,19 @@ class PaymentSheetViewModel(
         OrderChecksum(config.orderChecksum),
     )
 
-    fun theme(isDark: Boolean): CheckoutTheme =
-        cachedTheme.takeIf { lastThemeDark == isDark }
-            ?: CheckoutTheme.resolve(config, isDark).also {
-                cachedTheme = it
-                lastThemeDark = isDark
-            }
+    /** Resolved once per set of inputs. Dark mode, font scale and contrast each invalidate the cache. */
+    fun theme(
+        isDark: Boolean,
+        contentSizeScale: Float = 1f,
+        increasedContrast: Boolean = false,
+    ): CheckoutTheme {
+        val inputs = ThemeInputs(isDark, contentSizeScale, increasedContrast)
+        cachedTheme?.takeIf { cachedThemeInputs == inputs }?.let { return it }
+        return CheckoutTheme.resolve(config, isDark, contentSizeScale, increasedContrast).also {
+            cachedTheme = it
+            cachedThemeInputs = inputs
+        }
+    }
 
     fun finish(result: EngineResult) {
         if (completed) return

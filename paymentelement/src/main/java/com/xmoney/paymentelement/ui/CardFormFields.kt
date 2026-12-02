@@ -24,8 +24,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -398,7 +398,11 @@ internal fun ContainedFieldRow(
         }
     }
     if (autofillNode != null) {
-        SideEffect { autofillTree += autofillNode }
+        // Registered once per node and removed again, so recompositions and disposed fields leave no stale nodes.
+        DisposableEffect(autofillNode) {
+            autofillTree += autofillNode
+            onDispose { autofillTree.children.remove(autofillNode.id) }
+        }
     }
     var hadFocus by remember { mutableStateOf(false) }
     LaunchedEffect(isFocused) {

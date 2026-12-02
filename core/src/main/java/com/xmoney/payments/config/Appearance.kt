@@ -390,15 +390,15 @@ private fun warnUnknown(dict: Map<*, *>, known: Set<String>, group: String) {
         .forEach { AppearanceLog.warn("unknown $group key '$it'") }
 }
 
+/** Appearance warnings, logged once each and only in debuggable host apps. See [SdkLog]. */
+@androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
 object AppearanceLog {
-    private val seen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-
-    @Volatile
-    var isDebuggable: Boolean = false
+    private val seen = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
     fun warn(message: String) {
+        if (!SdkLog.isDebuggable) return
         if (!seen.add(message)) return
-        if (isDebuggable) android.util.Log.w("xMoney appearance", message)
+        SdkLog.w("xMoney appearance", message)
     }
 }
 

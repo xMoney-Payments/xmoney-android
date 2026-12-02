@@ -3,14 +3,18 @@ package com.xmoney.paymentelement.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import com.xmoney.payments.config.CryptoConfig
 import com.xmoney.payments.config.CustomerDetailsConfig
+import com.xmoney.payments.config.PaymentMethodsConfig
 import com.xmoney.payments.config.ResolvedPaymentConfig
 import com.xmoney.payments.customerdetails.CustomerDetailsInput
 import com.xmoney.payments.customerdetails.CustomerDetailsVisibility
@@ -143,6 +147,79 @@ class PaymentFormCustomerDetailsTest {
         compose.onNodeWithText("Enter your personal details").performClick()
         compose.onNodeWithText("second@x.co").assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithText("first@x.co").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun completedDetailsSurviveRecreation() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            PaymentForm(
+                config = config(),
+                state = sheetState(),
+                isProcessing = false,
+                onPayCard = { _, _ -> },
+                onSelectSaved = { _, _ -> },
+                onGooglePay = {},
+            )
+        }
+
+        compose.onNodeWithText("Enter your personal details").performClick()
+        compose.onNodeWithText("Email").performTextInput("a@b.co")
+        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Details completed").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Details completed").assertIsDisplayed()
+        compose.onNodeWithText("Details completed").performClick()
+        compose.onNodeWithText("a@b.co").assertIsDisplayed()
+    }
+
+    @Test
+    fun cryptoIsOfferedOnlyWhenTheOrderTypeSupportsIt() {
+        val crypto = config().copy(paymentMethods = PaymentMethodsConfig(crypto = CryptoConfig(enabled = true)))
+        val offered = mutableStateOf(true)
+        compose.setContent {
+            PaymentForm(
+                config = crypto,
+                state = sheetState().copy(cryptoEnabled = true, cryptoOrderSupported = offered.value),
+                isProcessing = false,
+                onPayCard = { _, _ -> },
+                onSelectSaved = { _, _ -> },
+                onGooglePay = {},
+            )
+        }
+        assertEquals(1, compose.onAllNodesWithText("Pay with crypto").fetchSemanticsNodes().size)
+
+        offered.value = false
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText("Pay with crypto").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun unavailableFieldsDisablePayAndExplainWhy() {
+        var paid = false
+        compose.setContent {
+            PaymentForm(
+                config = config(),
+                state = sheetState().copy(
+                    customerDetailsVisibility = CustomerDetailsVisibility.Inactive,
+                    customerDetailsUnavailable = true,
+                ),
+                isProcessing = false,
+                onPayCard = { _, _ -> paid = true },
+                onSelectSaved = { _, _ -> },
+                onGooglePay = {},
+            )
+        }
+        compose.onNodeWithText(
+            "Card and crypto payments are unavailable right now because required details could not be loaded. " +
+                "Please close this screen and try again.",
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Pay").assertIsNotEnabled()
+        compose.onNodeWithText("Pay").performClick()
+        assertEquals(false, paid)
     }
 
     private fun config() = ResolvedPaymentConfig(

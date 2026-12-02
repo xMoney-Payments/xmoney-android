@@ -29,16 +29,16 @@ Crypto is part of Payment Sheet and Payment Element. Turn it on with `paymentMet
 
 ## Installation
 
-Latest release: **`1.1.0`** ([Maven Central](https://central.sonatype.com/search?q=g:com.xmoney))
+Latest release: **`2.0.0`** ([Maven Central](https://central.sonatype.com/search?q=g:com.xmoney))
 
 ```kotlin
 dependencies {
     // Drop-in sheet (includes Element + Google Pay at runtime)
-    implementation("com.xmoney:paymentsheet:1.1.0")
+    implementation("com.xmoney:paymentsheet:2.0.0")
 
     // Or pick surfaces:
-    // implementation("com.xmoney:paymentelement:1.1.0")
-    // implementation("com.xmoney:googlepay:1.1.0")   // required for wallet in Embedded
+    // implementation("com.xmoney:paymentelement:2.0.0")
+    // implementation("com.xmoney:googlepay:2.0.0")   // required for wallet in Embedded
 }
 ```
 
@@ -70,6 +70,7 @@ when (result) {
     is PaymentResult.Complete -> { /* result.transaction */ }
     is PaymentResult.Failed -> { /* result.error.code / result.error.message */ }
     PaymentResult.Canceled -> { /* user dismissed; no error payload */ }
+    is PaymentResult.Processing -> { /* crypto transfer is on-chain; result.transaction. Poll for the final result */ }
 }
 ```
 
@@ -158,7 +159,7 @@ The sheet keeps its loading coin up until the form and, when offered, the Google
 
 ### Customer details
 
-`customerDetails` asks the shopper for the fields your account requires. Pass `fields` to replace that list; a flag left off is not collected. If the account list cannot be loaded and `customerDetails.card` is on, Pay stays disabled. `defaultValues` prefills the card form. Blank text and values that are not in the country, region, or phone lists are ignored. Google Pay does not use them.
+`customerDetails` asks the shopper for the fields your account requires. Pass `fields` to replace that list; a flag left off is not collected. The list is requested once more after a short pause if the first attempt fails. If it still cannot be loaded and `customerDetails.card` is on, card, saved-card, and crypto Pay are disabled with a short inline message (Google Pay still works, but sends no customer details because the field list is unknown), and nothing is sent. A fix is a fresh load of the sheet or element. `defaultValues` prefills the card form. Blank text and values that are not in the country, region, or phone lists are ignored. Google Pay does not use them.
 
 ```kotlin
 PaymentConfig(
@@ -177,7 +178,7 @@ PaymentConfig(
 )
 ```
 
-Card, saved-card, and crypto Pay stay blocked until those fields are valid when `customerDetails.card` is on. Google Pay requests the billing contact and sends it with the payment. Typed name, email, phone, and address are kept in the host Activity's saved state so rotation and process death do not clear them. Card number and CVC are not saved.
+Card, saved-card, and crypto Pay stay blocked until those fields are valid when `customerDetails.card` is on. Google Pay requests the billing contact and sends it with the payment. Typed name, email, phone, and address are kept in the screen's saved instance state (`rememberSaveable`) so rotation and process death do not clear them. Card number and CVC are never saved.
 
 While idle, the sheet can be dragged closed. Drag, back, and scrim lock while a charge is in flight. `dismiss()` waits for an in-flight charge; idle close still cancels. A second `present()` while idle replaces the open sheet (the previous present completes with `Canceled`); while a charge is in flight the second `present()` is a no-op. Do not treat that `Canceled` as “leave checkout” if you immediately presented again.
 
@@ -354,6 +355,16 @@ paymentMethods = PaymentMethodsConfig(
 ```
 
 Continue opens the hosted page in the same WebView as a 3DS challenge and polls to the same `PaymentResult`. It sends customer details when `customerDetails.card` is on. Closing the page after Continue has started consumes the order.
+
+Crypto is offered only for a purchase order in auth-and-capture mode, and not for verify-card, recurring, or auth-only orders. For any other order the option is hidden, and a direct `confirm()` for crypto is refused before anything is sent (the order is not consumed).
+
+Handoffs to a wallet app use wallet wording instead of bank wording.
+
+#### Crypto results
+
+The Stripe webhook is the source of truth for a crypto payment. The shopper stays on the hosted Stripe page until the payment is final, which can take from about 30 seconds to 5 minutes. The SDK does not extend its reconcile timings for crypto. When the shopper closes the page, the SDK reads the transaction. If `Transaction.cryptoTransactionStatus` is `PROCESSING` (the shopper submitted the transfer on-chain and it is waiting for confirmation), the SDK delivers `PaymentResult.Processing(transaction)` and consumes the order. A `SUCCEEDED` status that the transaction has not caught up with is reported the same way, and so is a result that cannot be read in time (poll timeout or failed status request) while the transfer is `PROCESSING`. The SDK stops there. Your backend polls the transaction (or waits for the webhook) for the final result.
+
+Any other crypto status (`REQUIRES_ACTION`, `REQUIRES_PAYMENT_METHOD`, and so on) still delivers `PaymentResult.Canceled`. A `Canceled` can still settle if the transfer started after the check, so confirm the order from your backend (webhook), not from `PaymentResult.Canceled`.
 
 ## Configuration
 

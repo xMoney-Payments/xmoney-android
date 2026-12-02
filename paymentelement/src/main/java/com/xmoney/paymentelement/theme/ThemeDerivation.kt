@@ -160,6 +160,7 @@ internal object ThemeDerivation {
         val inverse = if (appearance.overrides.textColor != null || customSurface || cardNeedsOwnInk) {
             bestInk(primaryText)
         } else if (isDark) Defaults.darkInverse else Defaults.lightSheet
+        val fontFamily = CheckoutTheme.resolveFontFamily(appearance.typography.fontFamily)
         val containerBorder = if (appearance.overrides.borderColor == null) Color.Transparent else ui(border)
         return CheckoutTheme(
             primary = ui(brand),
@@ -176,8 +177,8 @@ internal object ThemeDerivation {
             borderRadius = radii.field,
             borderWidth = appearance.borders.width.coerceIn(0.0, 4.0).dp,
             fontScale = scale,
-            fontFamily = CheckoutTheme.resolveFontFamily(appearance.typography.fontFamily),
-            primaryButtonFontFamily = CheckoutTheme.resolveFontFamily(appearance.typography.fontFamily),
+            fontFamily = fontFamily,
+            primaryButtonFontFamily = fontFamily,
             primaryButtonBackground = ui(brand),
             primaryButtonText = ui(onBrand),
             primaryButtonBorder = ui(brand),

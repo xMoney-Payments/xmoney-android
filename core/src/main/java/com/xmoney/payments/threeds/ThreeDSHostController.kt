@@ -35,6 +35,7 @@ class ThreeDSHostController(
         formMethod: String,
         params: Map<String, String>,
         onShown: () -> Unit,
+        isCrypto: Boolean,
     ): ThreeDSChallengeEnd =
         suspendCancellableCoroutine { cont ->
             showCommitted = false
@@ -43,7 +44,7 @@ class ThreeDSHostController(
             threeDSContinuation = { end ->
                 if (cont.isActive) cont.resume(end)
             }
-            val dialog = ThreeDSDialog.newInstance(url, localeProvider(), formMethod, params).also {
+            val dialog = ThreeDSDialog.newInstance(url, localeProvider(), formMethod, params, isCrypto).also {
                 it.hostListener = this
             }
             activeDialog = dialog

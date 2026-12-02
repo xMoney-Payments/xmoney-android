@@ -202,4 +202,74 @@ class CustomerDetailsMapperTest {
         assertEquals("94105", api["zipCode"])
         assertEquals("+14155550123", api["phone"])
     }
+
+    @Test
+    fun googlePayNullFieldsAreEmptyNeverTheTextNull() {
+        val json = JSONObject(
+            """
+            {
+              "email": null,
+              "paymentMethodData": {
+                "info": {
+                  "billingAddress": {
+                    "name": "Jane Doe",
+                    "address1": "1 Market St",
+                    "address2": null,
+                    "address3": null,
+                    "locality": null,
+                    "administrativeArea": null,
+                    "postalCode": "94105",
+                    "countryCode": "US",
+                    "phoneNumber": null
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        val contact = WalletContact.fromGooglePay(json)!!
+        assertEquals("", contact.email)
+        assertEquals("", contact.phone)
+        assertEquals("", contact.line2)
+        assertEquals("", contact.line3)
+        assertEquals("", contact.city)
+        assertEquals("", contact.state)
+        assertEquals("1 Market St", CustomerDetails.walletToInternal(contact)!!["address"])
+        val everything = CustomerDetails.walletToInternal(contact)!!.values
+        assertFalse(everything.any { it == "null" })
+    }
+
+    @Test
+    fun googlePayNullOnlyBillingIsNoData() {
+        val json = JSONObject(
+            """{"email": null, "paymentMethodData": {"info": {"billingAddress": {"name": null, "address1": null}}}}""",
+        )
+        assertNull(WalletContact.fromGooglePay(json))
+    }
+
+    @Test
+    fun googlePayAddress3JoinsTheStreetLine() {
+        val json = JSONObject(
+            """
+            {"paymentMethodData": {"info": {"billingAddress": {
+              "name": "Jane Doe",
+              "address1": "1 Market St",
+              "address2": "Suite 2",
+              "address3": "Floor 3",
+              "countryCode": "GB"
+            }}}}
+            """.trimIndent(),
+        )
+        val contact = WalletContact.fromGooglePay(json)!!
+        assertEquals("Floor 3", contact.line3)
+        assertEquals("1 Market St, Suite 2, Floor 3", CustomerDetails.walletToInternal(contact)!!["address"])
+    }
+
+    @Test
+    fun phonePayloadKeepsTheTrunkZeroForItalianNumbering() {
+        assertEquals("+390612345678", CustomerDetails.buildPhone("IT", "0612345678"))
+        assertEquals("+3780549123456", CustomerDetails.buildPhone("SM", "0549 123456"))
+        assertEquals("+390669812345", CustomerDetails.buildPhone("VA", "06 698 12345"))
+        assertEquals("+40722111222", CustomerDetails.buildPhone("RO", "0722 111 222"))
+    }
 }

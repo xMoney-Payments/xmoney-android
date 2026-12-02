@@ -1,6 +1,7 @@
 package com.xmoney.paymentelement.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,8 +9,8 @@ import com.xmoney.payments.config.CardValidationDisplay
 import com.xmoney.payments.config.Strings
 import com.xmoney.payments.config.ValidationMode
 import com.xmoney.payments.customerdetails.AddressFormats
-import com.xmoney.payments.customerdetails.CustomerDetails
 import com.xmoney.payments.customerdetails.CustomerDetailsInput
+import com.xmoney.payments.customerdetails.CustomerDetailsResolver
 import com.xmoney.payments.customerdetails.CustomerDetailsValidator
 import com.xmoney.payments.customerdetails.CustomerDetailsVisibility
 import com.xmoney.payments.customerdetails.PersonalField
@@ -32,7 +33,8 @@ internal class PersonalDetailsFormState(
     private val displayedErrors = mutableStateMapOf<PersonalField, String?>()
     private val forceShown = mutableStateMapOf<PersonalField, Boolean>()
     /** A field edit. Untouched defaults can still be replaced by a new order. */
-    private var shopperEdited = false
+    var shopperEdited = false
+        private set
     /** Stays set after the first successful Continue. `revalidate` does not clear it. */
     private var hasConfirmed = false
 
@@ -55,15 +57,27 @@ internal class PersonalDetailsFormState(
     fun onTextChange(field: PersonalField, value: String) {
         shopperEdited = true
         input = when (field) {
-            PersonalField.FULL_NAME -> input.copy(fullName = value)
-            PersonalField.EMAIL -> input.copy(email = value)
-            PersonalField.PHONE -> input.copy(phoneNational = value)
-            PersonalField.ADDRESS -> input.copy(address = value)
-            PersonalField.CITY -> input.copy(city = value)
+            PersonalField.FULL_NAME -> input.copy(fullName = value.take(MAX_FULL_NAME))
+            PersonalField.EMAIL -> input.copy(email = value.take(MAX_EMAIL))
+            PersonalField.PHONE -> withPhoneText(input, value)
+            PersonalField.ADDRESS -> input.copy(address = value.take(MAX_FREE_TEXT))
+            PersonalField.CITY -> input.copy(city = value.take(MAX_FREE_TEXT))
             PersonalField.POSTAL -> input.copy(postalCode = value.take(12))
             else -> input
         }
         refresh(Trigger.CHANGE)
+    }
+
+    /**
+     * Typed or pasted text that starts with `+` is split with the same parser as the defaults: the
+     * prefix picker follows the dial code and the field keeps only the national digits. Text that
+     * is not a recognisable international number stays as typed.
+     */
+    private fun withPhoneText(current: CustomerDetailsInput, value: String): CustomerDetailsInput {
+        if (!value.trimStart().startsWith("+")) return current.copy(phoneNational = value.take(MAX_PHONE))
+        val parsed = CustomerDetailsResolver.parsePhone(value, current.phoneCountry)
+            ?: return current.copy(phoneNational = value.take(MAX_PHONE))
+        return current.copy(phoneCountry = parsed.country, phoneNational = parsed.national.take(MAX_PHONE))
     }
 
     fun onBlur(field: PersonalField) {
@@ -119,8 +133,9 @@ internal class PersonalDetailsFormState(
         }
     }
 
-    fun restore(saved: CustomerDetailsInput, wasCompleted: Boolean) {
+    fun restore(saved: CustomerDetailsInput, wasCompleted: Boolean, wasEdited: Boolean = false) {
         input = saved
+        if (wasEdited) shopperEdited = true
         if (wasCompleted) hasConfirmed = true
         completed = wasCompleted && CustomerDetailsValidator.isValid(saved, visibility)
     }
@@ -166,9 +181,6 @@ internal class PersonalDetailsFormState(
         completed = CustomerDetailsValidator.isValid(input, visibility)
     }
 
-    fun payload(): Map<String, String>? =
-        if (completed) CustomerDetails.apiPayloadFromForm(input, visibility) else null
-
     private fun refresh(trigger: Trigger, field: PersonalField? = null) {
         val current = CustomerDetailsValidator.errors(input, visibility)
         val fields = CustomerDetailsValidator.activeFields(visibility, input.country)
@@ -191,3 +203,55 @@ internal class PersonalDetailsFormState(
 
     private enum class Trigger { CHANGE, BLUR, SUBMIT }
 }
+
+/**
+ * Keeps the personal details page across rotation and process death. It holds only the contact
+ * and address fields the shopper typed, never card data. Validation messages are rebuilt on restore.
+ */
+internal fun personalDetailsFormStateSaver(
+    visibility: CustomerDetailsVisibility,
+    validationMode: ValidationMode,
+): Saver<PersonalDetailsFormState, List<Any>> = Saver(
+    save = { state ->
+        val input = state.input
+        listOf(
+            input.fullName,
+            input.email,
+            input.phoneCountry,
+            input.phoneNational,
+            input.country,
+            input.region,
+            input.address,
+            input.city,
+            input.postalCode,
+            state.completed,
+            state.shopperEdited,
+        )
+    },
+    restore = { saved ->
+        if (saved.size != 11) return@Saver null
+        PersonalDetailsFormState(visibility, validationMode).apply {
+            restore(
+                saved = CustomerDetailsInput(
+                    fullName = saved[0] as String,
+                    email = saved[1] as String,
+                    phoneCountry = saved[2] as String,
+                    phoneNational = saved[3] as String,
+                    country = saved[4] as String,
+                    region = saved[5] as String,
+                    address = saved[6] as String,
+                    city = saved[7] as String,
+                    postalCode = saved[8] as String,
+                ),
+                wasCompleted = saved[9] as Boolean,
+                wasEdited = saved[10] as Boolean,
+            )
+        }
+    },
+)
+
+// Same limits as iOS `PersonalDetailsInputLimits`.
+private const val MAX_FULL_NAME = 100
+private const val MAX_EMAIL = 254
+private const val MAX_PHONE = 32
+private const val MAX_FREE_TEXT = 255

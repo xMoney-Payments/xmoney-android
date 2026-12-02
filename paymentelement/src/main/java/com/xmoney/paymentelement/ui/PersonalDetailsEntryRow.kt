@@ -16,6 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +46,19 @@ internal fun PersonalDetailsEntryRow(
 ) {
     val shape = RoundedCornerShape(theme.paymentContainerRadius)
     val showErrorBorder = showError && !completed
-    Column(modifier = modifier.fillMaxWidth().padding(top = topPadding, bottom = 12.dp)) {
+    val errorMessage = Strings.text("personalDetails.completeDetails", locale)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = topPadding, bottom = 12.dp)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                if (showErrorBorder) {
+                    error(errorMessage)
+                    liveRegion = LiveRegionMode.Polite
+                }
+            },
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -105,7 +123,7 @@ internal fun PersonalDetailsEntryRow(
         }
         if (showErrorBorder) {
             ErrorBadgeMessage(
-                Strings.text("personalDetails.completeDetails", locale),
+                errorMessage,
                 theme,
                 topPadding = 8.dp,
                 horizontalPadding = 2.dp,

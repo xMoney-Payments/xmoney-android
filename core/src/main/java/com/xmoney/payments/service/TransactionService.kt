@@ -73,6 +73,9 @@ class TransactionService(private val http: HttpClient, private val env: PaymentE
         fun isTransient(error: Throwable): Boolean = when (error) {
             is HttpStatusException -> error.statusCode == 429 || error.statusCode in 500..599
             is IOException -> true
+            // A 2xx page that is not JSON (captive portal, CDN error page). Non-2xx never reaches here as `Network`
+            // because the transaction fetch exposes the status, so this is only an unreadable body.
+            is PaymentError.Network -> true
             else -> false
         }
 

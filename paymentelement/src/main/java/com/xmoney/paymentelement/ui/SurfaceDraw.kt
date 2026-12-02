@@ -1,7 +1,6 @@
 package com.xmoney.paymentelement.ui
 
 import android.os.SystemClock
-import android.util.Log
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import com.xmoney.payments.config.SdkLog
 
 /**
  * Waits until the card form has a real size and, when Google Pay is shown, the
@@ -48,7 +48,7 @@ internal fun ReportSurfaceDraw(
             true
         } == true
         if (!contentReady || !preDrawn) {
-            Log.d(SurfaceDrawLogTag, "Checkout draw timed out; revealing fallback")
+            SdkLog.d(SurfaceDrawLogTag, "Checkout draw timed out; revealing fallback")
         }
         onDrawnState.value()
     }
@@ -63,7 +63,7 @@ internal fun View.armSizedPreDraw(onDrawn: () -> Unit): () -> Unit {
     val listener = arrayOfNulls<OneShotPreDrawListener>(1)
     val timeout = Runnable {
         if (completed.compareAndSet(false, true)) {
-            Log.d(SurfaceDrawLogTag, "Wallet draw timed out; revealing fallback")
+            SdkLog.d(SurfaceDrawLogTag, "Wallet draw timed out; revealing fallback")
             onDrawn()
         }
     }
@@ -109,7 +109,7 @@ internal suspend fun View.awaitPreDrawOrTimeout() {
         true
     } == true
     if (!drew) {
-        Log.d(SurfaceDrawLogTag, "Checkout draw timed out; revealing fallback")
+        SdkLog.d(SurfaceDrawLogTag, "Checkout draw timed out; revealing fallback")
     }
 }
 

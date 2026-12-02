@@ -3,7 +3,9 @@ package com.xmoney.payments.engine
 import androidx.fragment.app.FragmentActivity
 import com.xmoney.payments.config.CustomerDetailsConfig
 import com.xmoney.payments.config.CustomerDetailsFields
+import com.xmoney.payments.config.CryptoConfig
 import com.xmoney.payments.config.PaymentConfig
+import com.xmoney.payments.config.PaymentMethodsConfig
 import com.xmoney.payments.customerdetails.CustomerDetailsInput
 import com.xmoney.payments.model.CardInput
 import com.xmoney.payments.model.OrderChecksum
@@ -20,6 +22,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +54,7 @@ class CustomerDetailsEngineTest {
         session.bind(intent, activity)
         val missing = session.submitNewCard(card, NoThreeDS, null)
         assertEquals(PaymentError.INVALID_CUSTOMER_DETAILS, missing.errorMessage)
+        assertLocalRefusalKeepsOrderUsable(session)
     }
 
     @Test
@@ -59,6 +63,7 @@ class CustomerDetailsEngineTest {
         session.bind(intent, activity)
         val blank = session.submitNewCard(card, NoThreeDS, CustomerDetailsInput(email = "  "))
         assertEquals(PaymentError.INVALID_CUSTOMER_DETAILS, blank.errorMessage)
+        assertLocalRefusalKeepsOrderUsable(session)
     }
 
     @Test
@@ -78,21 +83,46 @@ class CustomerDetailsEngineTest {
         )
         assertEquals(PaymentError.INVALID_CUSTOMER_DETAILS, result.errorMessage)
         assertEquals(EngineResult.Status.FAILED, result.status)
+        assertLocalRefusalKeepsOrderUsable(session)
     }
 
     @Test
-    fun fieldsFailureBlocksCardCollectionAndIsIgnoredWhenCardIsOff() = runBlocking {
+    fun localValidationFailureIsNotConsumedForSavedCardAndCrypto() = runBlocking {
+        val session = session(card = true, fields = CustomerDetailsFields(email = true), crypto = true)
+        session.bind(intent, activity)
+        val saved = session.submitSavedCard("card-1", NoThreeDS, null)
+        assertEquals(PaymentError.INVALID_CUSTOMER_DETAILS, saved.errorMessage)
+        assertLocalRefusalKeepsOrderUsable(session)
+        val crypto = session.submitCrypto(NoThreeDS, null)
+        assertEquals(PaymentError.INVALID_CUSTOMER_DETAILS, crypto.errorMessage)
+        assertLocalRefusalKeepsOrderUsable(session)
+    }
+
+    @Test
+    fun fieldsFailureLoadsRetriesOnceAndBlocksCardPayWithoutConsuming() = runBlocking {
         val blocked = session(card = true, fields = null, fieldsStatus = 500)
-        try {
-            blocked.bind(intent, activity)
-            error("expected the fields failure to block load")
-        } catch (error: PaymentError.Load) {
-            assertEquals(PaymentError.GENERIC_LOAD, error.message)
-        }
+        val state = blocked.bind(intent, activity)
+        assertTrue(state.customerDetailsUnavailable)
+        assertFalse(state.customerDetailsVisibility.isActive)
+        assertEquals(2, paths.count { it.contains("inline-checkout/fields") })
+
+        val result = blocked.submitNewCard(card, NoThreeDS, CustomerDetailsInput(email = "a@b.co"))
+        assertEquals(PaymentError.INVALID_CUSTOMER_DETAILS, result.errorMessage)
+        assertLocalRefusalKeepsOrderUsable(blocked)
 
         val open = session(card = false, fields = null, fieldsStatus = 500)
-        val state = open.bind(intent, activity)
-        assertFalse(state.customerDetailsVisibility.isActive)
+        val openState = open.bind(intent, activity)
+        assertFalse(openState.customerDetailsUnavailable)
+        assertFalse(openState.customerDetailsVisibility.isActive)
+    }
+
+    @Test
+    fun fieldsRecoverOnTheRetry() = runBlocking {
+        val session = session(card = true, fields = null, fieldsFailuresBeforeSuccess = 1)
+        val state = session.bind(intent, activity)
+        assertFalse(state.customerDetailsUnavailable)
+        assertTrue(state.customerDetailsVisibility.isActive)
+        assertEquals(2, paths.count { it.contains("inline-checkout/fields") })
     }
 
     @Test
@@ -102,8 +132,23 @@ class CustomerDetailsEngineTest {
         assertFalse(state.customerDetailsVisibility.isActive)
     }
 
-    private fun session(card: Boolean, fields: CustomerDetailsFields?, fieldsStatus: Int = 200): PaymentSession {
-        server.dispatcher = dispatcher(fieldsStatus)
+    private val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+    private fun assertLocalRefusalKeepsOrderUsable(session: PaymentSession) {
+        assertFalse(session.isOrderConsumed)
+        assertFalse(session.isProcessing)
+        assertTrue(session.isInteractionEnabled)
+        assertTrue(paths.none { it.contains("payment-request") })
+    }
+
+    private fun session(
+        card: Boolean,
+        fields: CustomerDetailsFields?,
+        fieldsStatus: Int = 200,
+        fieldsFailuresBeforeSuccess: Int = 0,
+        crypto: Boolean = false,
+    ): PaymentSession {
+        server.dispatcher = dispatcher(fieldsStatus, fieldsFailuresBeforeSuccess, crypto)
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
@@ -119,6 +164,7 @@ class CustomerDetailsEngineTest {
             configuration = PaymentConfig(
                 publicKey = "pk_test_android",
                 customerDetails = CustomerDetailsConfig(card = card, fields = fields),
+                paymentMethods = PaymentMethodsConfig(crypto = CryptoConfig(enabled = crypto)),
             ),
             intent = intent,
             context = activity,
@@ -126,16 +172,20 @@ class CustomerDetailsEngineTest {
         )
     }
 
-    private fun dispatcher(fieldsStatus: Int) = object : Dispatcher() {
+    private fun dispatcher(fieldsStatus: Int, failuresBeforeSuccess: Int, crypto: Boolean) = object : Dispatcher() {
+        private var fieldCalls = 0
+
         override fun dispatch(request: RecordedRequest): MockResponse {
             val path = request.path ?: ""
+            paths += path
             return when {
                 path.contains("session-token") -> MockResponse().setBody("""{"token":"sess-1"}""")
+                path.contains("inline-checkout/config") -> MockResponse().setBody("""{"cryptoEnabled":$crypto}""")
                 path.contains("inline-checkout/fields") ->
-                    if (fieldsStatus == 200) {
+                    if (fieldsStatus == 200 && fieldCalls++ >= failuresBeforeSuccess) {
                         MockResponse().setBody("""{"data":["email"]}""")
                     } else {
-                        MockResponse().setResponseCode(fieldsStatus).setBody("""{"message":"no"}""")
+                        MockResponse().setResponseCode(if (fieldsStatus == 200) 500 else fieldsStatus).setBody("""{"message":"no"}""")
                     }
                 else -> MockResponse().setBody("{}")
             }
@@ -151,6 +201,7 @@ class CustomerDetailsEngineTest {
             formMethod: String,
             params: Map<String, String>,
             onShown: () -> Unit,
+            isCrypto: Boolean,
         ): ThreeDSChallengeEnd = ThreeDSChallengeEnd.UserCanceled
 
         override fun dismissThreeDS() {}

@@ -2,7 +2,6 @@ package com.xmoney.paymentsheet.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,12 +42,11 @@ import com.xmoney.paymentelement.R
 import com.xmoney.paymentelement.theme.CheckoutTheme
 import com.xmoney.paymentelement.ui.PaymentForm
 import com.xmoney.paymentelement.ui.PersonalDetailsPageHeader
-import com.xmoney.paymentelement.ui.UIHelpers
-import com.xmoney.paymentelement.ui.rememberIncreasedContrast
 
 @Composable
 internal fun PaymentSheetContent(
     config: ResolvedPaymentConfig,
+    theme: CheckoutTheme,
     state: SheetState,
     isProcessing: Boolean,
     awaitingCancelCheck: Boolean = false,
@@ -60,13 +59,6 @@ internal fun PaymentSheetContent(
     surfaceEpoch: Int = 0,
     onSurfaceDrawn: () -> Unit = {},
 ) {
-    val isDark = UIHelpers.isDarkMode(config, isSystemInDarkTheme())
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val contentSizeScale = UIHelpers.contentSizeScale(context)
-    val increasedContrast = rememberIncreasedContrast()
-    val theme = remember(config, isDark, contentSizeScale, increasedContrast) {
-        CheckoutTheme.resolve(config, isDark, contentSizeScale, increasedContrast)
-    }
     val maxSheetHeight = sheetMaxHeight(LocalConfiguration.current.screenHeightDp.dp)
     val pageHeader: @Composable (onBack: () -> Unit, title: String) -> Unit = { onBack, title ->
         SheetHandle(theme)
@@ -91,10 +83,13 @@ internal fun PaymentSheetContent(
         onGooglePay = onGooglePay,
         surfaceEpoch = surfaceEpoch,
         onSurfaceDrawn = onSurfaceDrawn,
+        themeOverride = theme,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = maxSheetHeight)
-            .windowInsetsPadding(WindowInsets.ime)
+            // The sheet window is edge-to-edge, so the footer and Pay button clear both the keyboard
+            // and the navigation bar. The larger of the two applies.
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .clip(RoundedCornerShape(topStart = theme.sheetCornerRadius, topEnd = theme.sheetCornerRadius)),
         header = {
             SheetHandle(theme)

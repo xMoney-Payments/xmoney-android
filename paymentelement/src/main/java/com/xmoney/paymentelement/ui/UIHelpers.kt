@@ -9,7 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import com.xmoney.paymentelement.theme.CheckoutTheme
 import com.xmoney.payments.config.ColorSchemePreference
 import com.xmoney.payments.config.ResolvedPaymentConfig
 
@@ -38,6 +41,19 @@ object UIHelpers {
     }
 }
 
+/** Resolves the checkout theme once per input change: config, dark mode, font scale and contrast. */
+@androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+@Composable
+fun rememberCheckoutTheme(config: ResolvedPaymentConfig): CheckoutTheme {
+    val isDark = UIHelpers.isDarkMode(config, isSystemInDarkTheme())
+    val contentSizeScale = maxOf(LocalConfiguration.current.fontScale, 1f)
+    val increasedContrast = rememberIncreasedContrast()
+    return remember(config, isDark, contentSizeScale, increasedContrast) {
+        CheckoutTheme.resolve(config, isDark, contentSizeScale, increasedContrast)
+    }
+}
+
+@androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
 @Composable
 fun rememberIncreasedContrast(): Boolean {
     val context = LocalContext.current

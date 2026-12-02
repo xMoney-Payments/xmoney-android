@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -46,6 +47,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.xmoney.googlepay.GooglePay
 import com.xmoney.paymentelement.theme.CheckoutTheme
 import com.xmoney.paymentelement.ui.UIHelpers
+import com.xmoney.paymentelement.ui.rememberIncreasedContrast
 import com.xmoney.paymentelement.ui.XCoinFlipLoader
 import com.xmoney.payments.config.Strings
 import com.xmoney.payments.engine.DigitalWalletAuthorizing
@@ -121,8 +123,9 @@ class PaymentSheetFragment : BottomSheetDialogFragment(), CheckoutCloseTarget {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
         }
-        // Material pads the container for system bars when edge-to-edge is off. The footer
-        // already keeps 16dp under "Powered by", so that navigation-bar padding is not added again.
+        // Material's own bottom system padding is cleared. The sheet is edge-to-edge, and
+        // PaymentSheetContent pads the form by the larger of the keyboard and navigation bar
+        // so the footer and Pay button never sit under either.
         dialog.findViewById<View>(com.google.android.material.R.id.container)?.clearBottomSystemPadding()
         dialog.findViewById<View>(com.google.android.material.R.id.coordinator)?.clearBottomSystemPadding()
         dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
@@ -182,10 +185,13 @@ class PaymentSheetFragment : BottomSheetDialogFragment(), CheckoutCloseTarget {
     private fun PaymentSheetRoot() {
         val vm = viewModel
         var coverHeight by remember { mutableStateOf(0.dp) }
+        // Resolved once here and passed to every branch and down to the form.
+        val isDark = UIHelpers.isDarkMode(vm.config, isSystemInDarkTheme())
+        val contentSizeScale = maxOf(LocalConfiguration.current.fontScale, 1f)
+        val increasedContrast = rememberIncreasedContrast()
+        val theme = vm.theme(isDark, contentSizeScale, increasedContrast)
         when (val current = uiState) {
             is UiState.Failed -> {
-                val isDark = UIHelpers.isDarkMode(vm.config, isSystemInDarkTheme())
-                val theme = vm.theme(isDark)
                 SheetSurface(theme) {
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -195,8 +201,6 @@ class PaymentSheetFragment : BottomSheetDialogFragment(), CheckoutCloseTarget {
             }
 
             is UiState.Recovering -> {
-                val isDark = UIHelpers.isDarkMode(vm.config, isSystemInDarkTheme())
-                val theme = vm.theme(isDark)
                 val locale = vm.config.options.locale
                 SheetSurface(theme) {
                     Column(
@@ -219,8 +223,6 @@ class PaymentSheetFragment : BottomSheetDialogFragment(), CheckoutCloseTarget {
                 val surfaceReady = vm.surfaceReady
                 val showCoin = loaded == null || !surfaceReady
                 val heightLocked = loaded != null && showCoin && coverHeight > 0.dp
-                val isDark = UIHelpers.isDarkMode(vm.config, isSystemInDarkTheme())
-                val theme = vm.theme(isDark)
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -250,6 +252,7 @@ class PaymentSheetFragment : BottomSheetDialogFragment(), CheckoutCloseTarget {
                         ) {
                             PaymentSheetContent(
                                 config = vm.config,
+                                theme = theme,
                                 state = loaded.state,
                                 isProcessing = isProcessing,
                                 awaitingCancelCheck = awaitingCancelCheck,
@@ -458,8 +461,13 @@ private fun SheetSurface(theme: CheckoutTheme, content: @androidx.compose.runtim
 internal fun sheetMaxHeightPx(screenHeightPx: Int): Int =
     (screenHeightPx * 0.95f).toInt().coerceAtLeast(1)
 
+/** The last bitmap is reused for the same width and density, so reopening the sheet does not redraw the blur. */
+private var cachedLiftShadow: Triple<Int, Float, android.graphics.Bitmap>? = null
+
+@Synchronized
 internal fun sheetLiftShadow(width: Int, density: Float): android.graphics.Bitmap? {
     if (width <= 0) return null
+    cachedLiftShadow?.let { (w, d, bitmap) -> if (w == width && d == density && !bitmap.isRecycled) return bitmap }
     val blur = 35f * density
     val lift = 24f * density
     val radius = 32f * density
@@ -476,5 +484,6 @@ internal fun sheetLiftShadow(width: Int, density: Float): android.graphics.Bitma
         radius,
         paint,
     )
+    cachedLiftShadow = Triple(width, density, bitmap)
     return bitmap
 }

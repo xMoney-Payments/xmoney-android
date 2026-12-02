@@ -31,6 +31,7 @@ import com.xmoney.googlepay.internal.GooglePayAvailability
 import com.xmoney.googlepay.internal.GooglePayWalletOutcome
 import com.xmoney.googlepay.ui.GooglePayButton as GooglePayButtonWidget
 import com.xmoney.payments.config.PaymentConfig
+import com.xmoney.payments.config.SdkLog
 import com.xmoney.payments.config.WalletAppearance
 import com.xmoney.payments.engine.DigitalWalletAuthorizing
 import com.xmoney.payments.engine.EngineResult
@@ -494,7 +495,7 @@ private fun ReportButtonDraw(epoch: Int, drawn: Boolean, onDrawn: () -> Unit) {
             true
         } == true
         if (!drawnInTime) {
-            android.util.Log.d("XMoneySurfaceDraw", "Google Pay draw timed out; revealing fallback")
+            SdkLog.d("XMoneySurfaceDraw", "Google Pay draw timed out; revealing fallback")
         }
         onDrawnState.value()
     }

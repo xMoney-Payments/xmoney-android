@@ -244,7 +244,9 @@ internal fun SubmitButton(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 18f,
                 fontFamily = theme.primaryButtonFontFamily,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

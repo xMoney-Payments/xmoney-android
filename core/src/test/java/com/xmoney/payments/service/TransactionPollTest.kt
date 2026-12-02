@@ -63,6 +63,13 @@ class TransactionPollTest {
     }
 
     @Test
+    fun unreadableSuccessBodyIsRetried() = runBlocking {
+        val tx = service(Reply.Status(200, "<html>portal</html>"), complete).poll("1", "t", intervalMs = 1)
+        assertEquals("complete-ok", tx.status)
+        assertEquals(2, requests)
+    }
+
+    @Test
     fun clientErrorThrowsAfterAFinalCheck() = runBlocking {
         try {
             service(Reply.Status(401), pending).poll("1", "t", intervalMs = 1)

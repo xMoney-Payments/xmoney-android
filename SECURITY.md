@@ -4,6 +4,7 @@
 
 | Version | Supported |
 | ------- | --------- |
+| 2.x     | Yes       |
 | 1.x     | Yes       |
 
 ## Reporting a vulnerability
@@ -34,7 +35,7 @@ Issues in merchant apps, backends, or non-SDK xMoney products are out of scope h
 
 ## Shopper details in saved state
 
-Name, email, phone, and address typed into the personal-details form are kept in the host Activity's saved instance state so a rotation or process death does not wipe them. Card number and CVC are not saved. The saved state is handed to the Android system with the rest of the Activity state.
+Name, email, phone, and address typed into the personal-details form are kept with `rememberSaveable` in the screen's saved instance state, so a rotation or process death does not wipe them. Card number and CVC are never saved. The saved state is handed to the Android system with the rest of the Activity state, so treat these values as personal data in that bundle.
 
 ## Card data (reality)
 
@@ -44,4 +45,4 @@ Native card entry collects PAN + CVV in memory and sends them over HTTPS to xMon
 
 All SDK network calls use HTTPS to hardcoded xMoney hosts only (no cleartext, no merchant-supplied base URLs).
 
-Certificate pinning is **not** implemented in the SDK. For v1.x we **accept** the residual risk that a compromised device trust store could enable MITM. Revisit pinning if the threat model or merchant compliance requirements change.
+Certificate pinning is **not** implemented in the SDK. For 1.x and 2.x we **accept** the residual risk that a compromised device trust store could enable MITM. Revisit pinning if the threat model or merchant compliance requirements change.

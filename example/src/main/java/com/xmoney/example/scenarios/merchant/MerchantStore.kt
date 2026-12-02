@@ -53,6 +53,7 @@ import com.xmoney.example.BuildConfig
 import com.xmoney.example.backend.DemoCheckoutBackend
 import com.xmoney.example.defaultPaymentConfig
 import com.xmoney.example.formatMoney
+import com.xmoney.example.isLocalRefusal
 import com.xmoney.example.orderConsumed
 import com.xmoney.example.theme.ExampleRadii
 import com.xmoney.example.theme.ExampleThemeController
@@ -762,7 +763,7 @@ private fun EmbeddedCheckoutScreen(
 
     LaunchedEffect(pendingResult, embedded.isOrderConsumed) {
         val result = pendingResult ?: return@LaunchedEffect
-        if (result is PaymentResult.Canceled && !embedded.isOrderConsumed) {
+        if ((result is PaymentResult.Canceled || isLocalRefusal(result)) && !embedded.isOrderConsumed) {
             pendingResult = null
             return@LaunchedEffect
         }
@@ -864,6 +865,8 @@ private fun ReceiptScreen(
 ) {
     val currency = BuildConfig.CURRENCY
     val success = result is PaymentResult.Complete
+    // Processing: the transfer is on-chain, so the order is paid for or about to be. No retry.
+    val awaitingConfirmation = result is PaymentResult.Processing
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -874,7 +877,7 @@ private fun ReceiptScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (success) {
+                if (success || awaitingConfirmation) {
                     ExampleButton(label = "Back to ${brand.name}", onClick = onDone)
                 } else {
                     ExampleButton(label = "Try again", onClick = onRetry)
@@ -896,7 +899,7 @@ private fun ReceiptScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             ExampleTopBar(
-                title = if (success) "Receipt" else "Payment",
+                title = if (success || awaitingConfirmation) "Receipt" else "Payment",
                 showWordmark = true,
                 showThemeToggle = false,
             )

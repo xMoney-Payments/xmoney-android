@@ -28,12 +28,13 @@ data class WalletContact(
     val state: String = "",
     val postalCode: String = "",
     val countryCode: String = "",
+    val line3: String = "",
 ) {
     fun hasData(): Boolean {
         if (firstName.isNotBlank() || lastName.isNotBlank() || email.isNotBlank() || phone.isNotBlank()) {
             return true
         }
-        return line1.isNotBlank() || line2.isNotBlank() || city.isNotBlank() ||
+        return line1.isNotBlank() || line2.isNotBlank() || line3.isNotBlank() || city.isNotBlank() ||
             state.isNotBlank() || postalCode.isNotBlank() || countryCode.isNotBlank()
     }
 
@@ -42,22 +43,29 @@ data class WalletContact(
             val billing = json.optJSONObject("paymentMethodData")
                 ?.optJSONObject("info")
                 ?.optJSONObject("billingAddress")
-            val email = json.optString("email")
+            val email = json.cleanString("email")
             if (billing == null && email.isBlank()) return null
-            val (firstName, lastName) = CustomerDetails.splitFullName(billing?.optString("name").orEmpty())
+            val (firstName, lastName) = CustomerDetails.splitFullName(billing.cleanString("name"))
             val contact = WalletContact(
                 firstName = firstName,
                 lastName = lastName,
                 email = email,
-                phone = billing?.optString("phoneNumber").orEmpty(),
-                line1 = billing?.optString("address1").orEmpty(),
-                line2 = billing?.optString("address2").orEmpty(),
-                city = billing?.optString("locality").orEmpty(),
-                state = billing?.optString("administrativeArea").orEmpty(),
-                postalCode = billing?.optString("postalCode").orEmpty(),
-                countryCode = billing?.optString("countryCode").orEmpty(),
+                phone = billing.cleanString("phoneNumber"),
+                line1 = billing.cleanString("address1"),
+                line2 = billing.cleanString("address2"),
+                line3 = billing.cleanString("address3"),
+                city = billing.cleanString("locality"),
+                state = billing.cleanString("administrativeArea"),
+                postalCode = billing.cleanString("postalCode"),
+                countryCode = billing.cleanString("countryCode"),
             )
             return contact.takeIf { it.hasData() }
+        }
+
+        /** `optString` turns a JSON `null` into the text "null". A missing or null value is empty here. */
+        private fun JSONObject?.cleanString(key: String): String {
+            if (this == null || isNull(key)) return ""
+            return optString(key)
         }
     }
 }
@@ -118,11 +126,13 @@ object CustomerDetails {
 
     fun buildPhone(countryCode: String?, national: String?): String {
         val dialCode = Countries.byCode(countryCode)?.dialCode ?: return ""
-        val digits = PhoneNumber.formatForPayload(PhoneNumber.normalizeDigits(national))
+        val digits = PhoneNumber.formatForPayload(PhoneNumber.normalizeDigits(national), countryCode)
         if (dialCode.isEmpty() || digits.isEmpty()) return ""
         return "+$dialCode$digits"
     }
 
+    // NOTE: `region` is merged into the address line by `toApiPayload` (there is no separate region field in the
+    // payload contract). That behaviour follows the current contract and is still to be confirmed with the backend.
     fun apiPayloadFromForm(
         input: CustomerDetailsInput,
         visibility: CustomerDetailsVisibility,
@@ -190,7 +200,7 @@ object CustomerDetails {
         val fullName = listOf(contact.firstName, contact.lastName)
             .filter { it.isNotBlank() }
             .joinToString(" ")
-        val street = listOf(contact.line1, contact.line2)
+        val street = listOf(contact.line1, contact.line2, contact.line3)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .joinToString(", ")

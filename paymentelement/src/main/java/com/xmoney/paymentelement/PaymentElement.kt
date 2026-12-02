@@ -96,6 +96,7 @@ fun PaymentElement(
     val showCoin = !revealed && !failed
     val heightLocked = showCoin && coverHeight > 0.dp
     val surfaceEpoch = if (state != null) 1 else 0
+    val systemDark = isSystemInDarkTheme()
 
     Box(
         modifier
@@ -128,6 +129,7 @@ fun PaymentElement(
                     onDeleteSaved = { controller.deleteSavedCard(it) },
                     onGooglePay = { controller.startGooglePay() },
                     onBindSubmit = { controller.bindSubmitHandler(it) },
+                    onSubmitBlocked = { controller.reportSubmitBlocked() },
                     modifier = Modifier.fillMaxWidth(),
                     surfaceEpoch = surfaceEpoch,
                     onSurfaceDrawn = {
@@ -143,7 +145,8 @@ fun PaymentElement(
             }
         } else if (failed) {
             val resolved = config ?: controller.resolvedConfig(intent)
-            val theme = CheckoutTheme.resolve(resolved, UIHelpers.isDarkMode(resolved, isSystemInDarkTheme()))
+            val failedDark = UIHelpers.isDarkMode(resolved, systemDark)
+            val theme = remember(resolved, failedDark) { CheckoutTheme.resolve(resolved, failedDark) }
             Text(
                 text = Strings.text("sheet.loadFailed", resolved.options.locale),
                 color = theme.error,
@@ -154,12 +157,10 @@ fun PaymentElement(
             )
         }
         if (showCoin) {
-            val isDark = if (config != null) {
-                UIHelpers.isDarkMode(config, isSystemInDarkTheme())
-            } else {
-                isSystemInDarkTheme()
+            val isDark = if (config != null) UIHelpers.isDarkMode(config, systemDark) else systemDark
+            val cover = remember(config, isDark) {
+                config?.let { CheckoutTheme.resolve(it, isDark).background }
             }
-            val cover = if (config != null) CheckoutTheme.resolve(config, isDark).background else null
             LoadingCover(
                 locale = (config ?: controller.resolvedConfig(intent)).options.locale,
                 modifier = Modifier

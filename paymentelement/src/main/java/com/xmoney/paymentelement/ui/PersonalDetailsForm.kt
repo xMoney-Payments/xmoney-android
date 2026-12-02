@@ -210,6 +210,7 @@ internal fun PersonalDetailsForm(
                                 value = countryLabel(state.input.country, locale),
                                 placeholder = Strings.text("personalDetails.countryPlaceholder", localeTag),
                                 onClick = { openPicker(PickerKind.COUNTRY) },
+                                label = Strings.text("personalDetails.country", localeTag),
                             )
                             started = true
                             if (format.showRegion) {
@@ -220,6 +221,7 @@ internal fun PersonalDetailsForm(
                                     value = state.input.region.takeIf { it.isNotBlank() },
                                     placeholder = Strings.text(keys.selectPlaceholder, localeTag),
                                     onClick = { openPicker(PickerKind.REGION) },
+                                    label = Strings.text(keys.label, localeTag),
                                 )
                             }
                             if (started) Divider(color = theme.fieldBorder, thickness = 1.dp)
@@ -366,7 +368,7 @@ private fun SpacedSelectField(
     Column {
         DetailsFieldCaption(label, theme)
         LabeledFieldBox(theme, borderColor(state, field, theme), borderWidth(state, field, theme)) {
-            SelectRow(theme, value, placeholder, onClick)
+            SelectRow(theme, value, placeholder, onClick, label = label)
         }
         FieldErrorText(state.errorMessage(field, locale), theme)
     }
@@ -397,6 +399,7 @@ private fun SpacedPhoneRow(
                     placeholder = Strings.text("personalDetails.phoneCountryPlaceholder", localeTag),
                     onClick = onPickCountry,
                     leading = prefix?.flag,
+                    label = Strings.text("personalDetails.phoneCountryCode", localeTag),
                 )
             }
             FieldErrorText(state.errorMessage(PersonalField.PHONE_COUNTRY, localeTag), theme)
@@ -487,6 +490,7 @@ private fun CondensedPhoneRow(
             placeholder = Strings.text("personalDetails.phoneCountryPlaceholder", localeTag),
             onClick = onPickCountry,
             leading = prefix?.flag,
+            label = Strings.text("personalDetails.phoneCountryCode", localeTag),
             fill = false,
             modifier = Modifier.width(PhonePrefixWidth),
         )
@@ -619,7 +623,7 @@ private fun fieldLabel(field: PersonalField, locale: String): String {
 private fun autofillType(field: PersonalField): AutofillType? = when (field) {
     PersonalField.FULL_NAME -> AutofillType.PersonFullName
     PersonalField.EMAIL -> AutofillType.EmailAddress
-    PersonalField.PHONE -> AutofillType.PhoneNumber
+    PersonalField.PHONE -> AutofillType.PhoneNumberNational
     PersonalField.ADDRESS -> AutofillType.AddressStreet
     PersonalField.CITY -> AutofillType.AddressLocality
     PersonalField.POSTAL -> AutofillType.PostalCode
@@ -634,9 +638,11 @@ private fun SelectRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leading: String? = null,
+    label: String? = null,
     fill: Boolean = true,
 ) {
-    val label = value ?: placeholder
+    val shown = value ?: placeholder
+    val spoken = if (label.isNullOrBlank()) shown else "$label, $shown"
     val filled = value != null
     Row(
         modifier = modifier
@@ -644,7 +650,7 @@ private fun SelectRow(
             .height(DetailsFieldHeight)
             .clickable(onClick = onClick)
             .semantics {
-                contentDescription = label
+                contentDescription = spoken
                 role = Role.Button
             }
             .padding(horizontal = DetailsFieldInset),
@@ -660,7 +666,7 @@ private fun SelectRow(
             Box(Modifier.width(8.dp))
         }
         SheetText(
-            label,
+            shown,
             theme = theme,
             color = if (filled) theme.primaryText else theme.inputPlaceholder,
             fontSize = 18f,

@@ -73,6 +73,10 @@ class ThreeDSDialog : Fragment() {
     private val formParams: Map<String, String>
         get() = ThreeDSFormBody.fromBundle(requireArguments().getBundle(ARG_PARAMS))
 
+    /** Crypto pays on a Stripe page, so handoffs to an external app use wallet wording. */
+    private val isCrypto: Boolean
+        get() = requireArguments().getBoolean(ARG_CRYPTO, false)
+
     private val listener: ThreeDSListener?
         get() {
             hostListener?.let { return it }
@@ -166,7 +170,7 @@ class ThreeDSDialog : Fragment() {
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    finish(cancelEnd())
+                    requestClose()
                 }
             },
         )
@@ -351,7 +355,7 @@ class ThreeDSDialog : Fragment() {
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             contentDescription = Strings.text("sheet.cancel", locale)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            setOnClickListener { finish(cancelEnd()) }
+            setOnClickListener { requestClose() }
         }
 
         val title = TextView(context).apply {
@@ -502,8 +506,8 @@ class ThreeDSDialog : Fragment() {
         val act = activity ?: return
         if (act.isFinishing || openDialogs.any { it.isShowing }) return
         val dialog = AlertDialog.Builder(act)
-            .setTitle(Strings.text("threeds.openBankApp.title", locale))
-            .setMessage(Strings.text("threeds.openBankApp.message", locale))
+            .setTitle(Strings.text(if (isCrypto) "threeds.openWallet.title" else "threeds.openBankApp.title", locale))
+            .setMessage(Strings.text(if (isCrypto) "threeds.openWallet.message" else "threeds.openBankApp.message", locale))
             .setNegativeButton(Strings.text("sheet.cancel", locale), null)
             .setPositiveButton(Strings.text("threeds.openBankApp.open", locale)) { _, _ ->
                 openExternal(intent, fallback)
@@ -579,13 +583,13 @@ class ThreeDSDialog : Fragment() {
 
     private fun buildBankHandoffBanner(context: android.content.Context): View {
         val title = TextView(context).apply {
-            text = Strings.text("threeds.bankHandoff.title", locale)
+            text = Strings.text(if (isCrypto) "threeds.walletHandoff.title" else "threeds.bankHandoff.title", locale)
             textSize = 15f
             setTextColor(Color.parseColor("#16141A"))
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         }
         val message = TextView(context).apply {
-            text = Strings.text("threeds.bankHandoff.message", locale)
+            text = Strings.text(if (isCrypto) "threeds.walletHandoff.message" else "threeds.bankHandoff.message", locale)
             textSize = 13f
             setTextColor(Color.parseColor("#6B6B6B"))
             val params = LinearLayout.LayoutParams(
@@ -603,6 +607,12 @@ class ThreeDSDialog : Fragment() {
             addView(title)
             addView(message)
         }
+    }
+
+    /** Header close and back press end the challenge as a shopper cancel. */
+    private fun requestClose() {
+        if (resolved) return
+        finish(cancelEnd())
     }
 
     private fun cancelEnd(): ThreeDSChallengeEnd =
@@ -716,6 +726,7 @@ class ThreeDSDialog : Fragment() {
         private const val ARG_LOCALE = "locale"
         private const val ARG_METHOD = "method"
         private const val ARG_PARAMS = "params"
+        private const val ARG_CRYPTO = "crypto"
         private const val HEADER_HEIGHT_DP = 60
         private val DOT_COLOR = Color.parseColor("#7C4DFF")
         private val BANNER_COLOR = Color.parseColor("#F4F1FF")
@@ -725,8 +736,10 @@ class ThreeDSDialog : Fragment() {
             locale: String,
             formMethod: String = "GET",
             params: Map<String, String> = emptyMap(),
+            isCrypto: Boolean = false,
         ): ThreeDSDialog = ThreeDSDialog().apply {
             arguments = bundleOf(
+                ARG_CRYPTO to isCrypto,
                 ARG_URL to url,
                 ARG_LOCALE to locale,
                 ARG_METHOD to formMethod,

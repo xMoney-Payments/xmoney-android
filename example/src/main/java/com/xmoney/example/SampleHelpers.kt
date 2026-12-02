@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.xmoney.example.theme.ExampleColors
 import com.xmoney.example.theme.ExampleThemeController
 import com.xmoney.payments.config.Appearance
+import com.xmoney.payments.config.AppearanceOverrides
 import com.xmoney.payments.config.Corners
 import com.xmoney.payments.config.Shape
 import com.xmoney.payments.config.ColorSchemePreference
@@ -21,6 +22,7 @@ import com.xmoney.payments.config.SrgbColor
 import com.xmoney.payments.config.ThemeColor
 import com.xmoney.payments.config.WalletAppearance
 import com.xmoney.payments.config.WalletButtonColor
+import com.xmoney.payments.model.PaymentError
 import com.xmoney.payments.model.PaymentResult
 import java.math.BigDecimal
 import java.text.NumberFormat
@@ -55,7 +57,7 @@ internal fun exampleAppearance(
     return Appearance(
         brandColor = ThemeColor(argb(buttonBackground), argb(primaryDark)),
         backgroundColor = ThemeColor(argb(ExampleColors.LightBg), argb(ExampleColors.DarkBg)),
-        overrides = com.xmoney.payments.config.AppearanceOverrides(
+        overrides = AppearanceOverrides(
             onBrandColor = ThemeColor(argb(buttonText), argb(buttonText)),
         ),
         shape = Shape(corners = Corners.Rounded),
@@ -99,10 +101,19 @@ internal fun formatMoney(amountMinor: Long, currency: String): String {
     return format.format(amount)
 }
 
-/** Complete/Failed always consume. Canceled consumes only after pay started (e.g. 3DS). */
+/** The SDK refused before sending anything (invalid details, method unavailable), so the order is intact. */
+internal fun isLocalRefusal(result: PaymentResult?): Boolean =
+    result is PaymentResult.Failed &&
+        (result.error is PaymentError.InvalidCustomerDetails || result.error is PaymentError.MethodUnavailable)
+
+/**
+ * Complete/Processing always consume, and so does Failed unless it is a local refusal. Canceled consumes
+ * only after pay started (e.g. 3DS). With an embedded controller, read `isOrderConsumed` instead.
+ */
 internal fun orderConsumed(result: PaymentResult, didProcess: Boolean): Boolean =
     when (result) {
-        is PaymentResult.Complete, is PaymentResult.Failed -> true
+        is PaymentResult.Complete, is PaymentResult.Processing -> true
+        is PaymentResult.Failed -> !isLocalRefusal(result)
         PaymentResult.Canceled -> didProcess
     }
 

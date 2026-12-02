@@ -1,6 +1,7 @@
 package com.xmoney.payments.service
 
 import com.xmoney.payments.config.SdkConstants
+import com.xmoney.payments.config.SdkLog
 import com.xmoney.payments.config.PaymentEnvironment
 import com.xmoney.payments.model.CardInput
 import com.xmoney.payments.model.ConfirmPaymentResponse
@@ -95,7 +96,9 @@ class PaymentService(
 
     suspend fun confirmPayment(fields: Map<String, String>): ConfirmPaymentResponse {
         val url = ApiUrl.make(env.secureBaseURL, SdkConstants.CONFIRM_PAYMENT_PATH)
-        return ConfirmPaymentResponse.fromApiMap(http.postMultipart(url, fields))
+        // `Accept: */*` with a browser user agent makes the server answer crypto with HTML (same as iOS).
+        val accept = if (fields["paymentMethod"] == "crypto") HttpClient.JSON_ACCEPT else HttpClient.DEFAULT_ACCEPT
+        return ConfirmPaymentResponse.fromApiMap(http.postMultipart(url, fields, accept))
     }
     @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
 
@@ -105,14 +108,17 @@ class PaymentService(
         val data = result.data
         val transaction = data?.transaction
         val checkoutThreeDS = isCheckoutThreeDS(transaction)
-        val challengeUrl = listOf(
+        val candidates = listOf(
             data?.threeDSFlowUrl,
             if (!checkoutThreeDS) data?.redirectUrl else null,
             transaction?.redirectUrl,
-        ).firstOrNull { !it.isNullOrBlank() && ThreeDSUrlAllowlist.isHttpsChallenge(it) }
-        val requiresThreeDS = checkoutThreeDS || challengeUrl != null || (
-            data != null && (data.is3d || data.isRedirect)
-            )
+        ).filterNotNull().filter { it.isNotBlank() }
+        val challengeUrl = candidates.firstOrNull { ThreeDSUrlAllowlist.isHttpsChallenge(it) }
+        // A usable https URL demands a challenge. The is3d / isRedirect flags only do when they come with a URL
+        // that cannot be used, which throws. Without any URL, or with a URL and no flags, the response falls
+        // back to the back URL or transaction polling.
+        val requiresThreeDS = checkoutThreeDS || challengeUrl != null ||
+            (data != null && (data.is3d || data.isRedirect) && candidates.isNotEmpty())
         if (data == null || !isSuccessCode(result.code, requiresThreeDS)) {
             val message = result.status?.let { "Payment error: $it" }
                 ?: "Invalid payment result"
@@ -124,9 +130,7 @@ class PaymentService(
 
         if (requiresThreeDS) {
             if (challengeUrl != null) {
-                android.net.Uri.parse(challengeUrl).host?.let { host ->
-                    android.util.Log.i("xmoney-payment", "redirect host=$host")
-                }
+                SdkLog.i("xmoney-payment", "redirect host=${android.net.Uri.parse(challengeUrl).host}")
                 val useRedirect = !checkoutThreeDS && challengeUrl == data.redirectUrl
                 val submission = if (useRedirect) {
                     PaymentSubmissionResult.Needs3DS(

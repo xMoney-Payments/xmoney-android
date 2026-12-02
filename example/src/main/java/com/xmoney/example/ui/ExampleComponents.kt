@@ -225,6 +225,13 @@ fun ExampleResultPanel(
             iconTint = MaterialTheme.colorScheme.error,
             iconBg = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
         )
+        is PaymentResult.Processing -> ResultHero(
+            title = "Payment processing",
+            subtitle = "Your transfer is being confirmed. Your server polls for the final result.",
+            icon = Icons.Outlined.Remove,
+            iconTint = ExampleColors.Purple,
+            iconBg = ExampleColors.Purple.copy(alpha = 0.12f),
+        )
         PaymentResult.Canceled -> ResultHero(
             title = canceledTitle,
             subtitle = "You closed checkout before finishing.",
@@ -307,6 +314,7 @@ private fun resultRows(result: PaymentResult, fallbackAmount: String?): List<Res
                 .ifBlank { null }
             buildList {
                 add(ResultRow("Status", tx.status?.takeIf { it.isNotBlank() } ?: "Complete"))
+                tx.cryptoTransactionStatus?.let { add(ResultRow("Crypto status", it.raw)) }
                 formatAmount(tx.amount, tx.currencyKey, fallbackAmount)?.let {
                     add(ResultRow("Amount", it))
                 }
@@ -338,6 +346,16 @@ private fun resultRows(result: PaymentResult, fallbackAmount: String?): List<Res
             add(ResultRow("Status", "Failed"))
             add(ResultRow("Error code", result.error.code))
             add(ResultRow("Message", result.error.merchantMessage()))
+        }
+        is PaymentResult.Processing -> buildList {
+            val tx = result.transaction
+            add(ResultRow("Status", "Processing"))
+            tx.cryptoTransactionStatus?.let { add(ResultRow("Crypto status", it.raw)) }
+            formatAmount(tx.amount, tx.currencyKey, fallbackAmount)?.let {
+                add(ResultRow("Amount", it))
+            }
+            tx.id?.takeIf { it.isNotBlank() }?.let { add(ResultRow("Transaction", it)) }
+            add(ResultRow("Message", "Poll the transaction for the final result."))
         }
         PaymentResult.Canceled -> listOf(
             ResultRow("Status", "Canceled"),

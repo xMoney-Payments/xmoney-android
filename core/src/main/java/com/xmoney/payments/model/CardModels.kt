@@ -71,7 +71,7 @@ data class OrderInput(
         val mode = cardTransactionMode
         return OrderPayloadInfo(
             cardTransactionMode = mode,
-            isVerifyCard = mode == "verifyCard",
+            isVerifyCard = mode?.lowercase()?.filter { it.isLetter() } == "verifycard",
             amount = order?.amount,
             currency = order?.currency,
             externalOrderId = order?.orderId,
@@ -119,7 +119,14 @@ data class OrderPayloadInfo(
     val currency: String?,
     val externalOrderId: String?,
     val isRecurring: Boolean,
-)
+) {
+    val isAuthOnly: Boolean
+        get() = cardTransactionMode?.lowercase()?.filter { it.isLetter() } == "authonly"
+
+    /** Crypto settles a purchase in auth-and-capture mode. Verify-card, recurring and auth-only orders are rejected. */
+    val allowsCrypto: Boolean
+        get() = !isVerifyCard && !isRecurring && !isAuthOnly
+}
 
 data class SavedCard(
     val id: String,
