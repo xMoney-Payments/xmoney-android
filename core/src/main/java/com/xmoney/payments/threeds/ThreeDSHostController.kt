@@ -19,6 +19,8 @@ class ThreeDSHostController(
     private var activeDialog: ThreeDSDialog? = null
     private var threeDSContinuation: ((ThreeDSChallengeEnd) -> Unit)? = null
     private var onShownCallback: (() -> Unit)? = null
+    /** Shopper left the challenge. The pay button switches before the status check starts. */
+    var onShopperCanceled: (() -> Unit)? = null
     private var lifecycleObserver: LifecycleEventObserver? = null
     private var showCommitted = false
     private var retryCount = 0
@@ -33,6 +35,7 @@ class ThreeDSHostController(
         formMethod: String,
         params: Map<String, String>,
         onShown: () -> Unit,
+        isCrypto: Boolean,
     ): ThreeDSChallengeEnd =
         suspendCancellableCoroutine { cont ->
             showCommitted = false
@@ -41,7 +44,7 @@ class ThreeDSHostController(
             threeDSContinuation = { end ->
                 if (cont.isActive) cont.resume(end)
             }
-            val dialog = ThreeDSDialog.newInstance(url, localeProvider(), formMethod, params).also {
+            val dialog = ThreeDSDialog.newInstance(url, localeProvider(), formMethod, params, isCrypto).also {
                 it.hostListener = this
             }
             activeDialog = dialog
@@ -131,6 +134,9 @@ class ThreeDSHostController(
     private fun complete(end: ThreeDSChallengeEnd) {
         val continuation = threeDSContinuation ?: return
         threeDSContinuation = null
+        if (end == ThreeDSChallengeEnd.UserCanceled || end == ThreeDSChallengeEnd.BankAppCanceled) {
+            onShopperCanceled?.invoke()
+        }
         teardown()
         continuation(end)
     }

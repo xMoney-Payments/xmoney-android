@@ -3,6 +3,7 @@ package com.xmoney.payments.engine
 import com.xmoney.payments.model.PaymentError
 import com.xmoney.payments.model.PaymentResult
 import com.xmoney.payments.model.Transaction
+import com.xmoney.payments.model.TransactionCryptoStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,6 +18,24 @@ class OrderConsumptionTest {
         assertTrue(OrderConsumption.shouldConsume(EngineResult.Status.FAILED, true))
         assertFalse(OrderConsumption.shouldConsume(EngineResult.Status.CANCELED, false))
         assertTrue(OrderConsumption.shouldConsume(EngineResult.Status.CANCELED, true))
+        assertTrue(OrderConsumption.shouldConsume(EngineResult.Status.PROCESSING, false))
+        assertTrue(OrderConsumption.shouldConsume(EngineResult.Status.PROCESSING, true))
+    }
+
+    @Test
+    fun merchantResultProcessing() {
+        val tx = Transaction(id = "tx-1", status = "in-progress", cryptoTransactionStatus = TransactionCryptoStatus.PROCESSING)
+        val result = EngineResult(EngineResult.Status.PROCESSING, tx, null, null)
+        val mapped = OrderConsumption.merchantResult(result) as PaymentResult.Processing
+        assertEquals("tx-1", mapped.transaction.id)
+        assertEquals(TransactionCryptoStatus.PROCESSING, mapped.transaction.cryptoTransactionStatus)
+    }
+
+    @Test
+    fun merchantResultProcessingMissingTransaction() {
+        val result = EngineResult(EngineResult.Status.PROCESSING, null, null, null)
+        val mapped = OrderConsumption.merchantResult(result) as PaymentResult.Failed
+        assertEquals("Missing transaction", mapped.error.message)
     }
 
     @Test
@@ -68,5 +87,18 @@ class OrderConsumptionTest {
             "Payment canceled",
         )
         assertEquals(PaymentResult.Canceled, OrderConsumption.merchantResult(result))
+    }
+
+    @Test
+    fun localRefusalsKeepTheirSpecificErrorType() {
+        val invalid = OrderConsumption.merchantResult(EngineResult.failed(PaymentError.InvalidCustomerDetails()))
+        val invalidError = (invalid as PaymentResult.Failed).error
+        assertTrue(invalidError is PaymentError.InvalidCustomerDetails)
+        assertEquals("CUSTOMER_DETAILS_INVALID", invalidError.code)
+
+        val unavailable = OrderConsumption.merchantResult(
+            EngineResult.failed(PaymentError.MethodUnavailable(PaymentError.CRYPTO_NOT_ENABLED)),
+        )
+        assertTrue((unavailable as PaymentResult.Failed).error is PaymentError.MethodUnavailable)
     }
 }

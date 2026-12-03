@@ -141,6 +141,7 @@ class PaymentSessionRecoveryTest {
             formMethod: String,
             params: Map<String, String>,
             onShown: () -> Unit,
+            isCrypto: Boolean,
         ): ThreeDSChallengeEnd = ThreeDSChallengeEnd.UserCanceled
 
         override fun dismissThreeDS() {}

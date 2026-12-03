@@ -10,6 +10,29 @@ import org.junit.Test
 
 class ApiResponseModelsTest {
     @Test
+    fun transactionParsesCryptoTransactionStatus() {
+        TransactionCryptoStatus.entries.forEach { status ->
+            val tx = Transaction.fromApiMap(mapOf("id" to 1, "cryptoTransactionStatus" to status.raw))
+            assertEquals(status, tx.cryptoTransactionStatus)
+        }
+        val processing = Transaction.fromApiMap(mapOf("id" to 1, "cryptoTransactionStatus" to "processing"))
+        assertEquals(TransactionCryptoStatus.PROCESSING, processing.cryptoTransactionStatus)
+    }
+
+    @Test
+    fun cryptoTransactionStatusIgnoresCaseAndWhitespace() {
+        val tx = Transaction.fromApiMap(mapOf("id" to 1, "cryptoTransactionStatus" to " PROCESSING "))
+        assertEquals(TransactionCryptoStatus.PROCESSING, tx.cryptoTransactionStatus)
+    }
+
+    @Test
+    fun transactionIgnoresMissingOrUnknownCryptoTransactionStatus() {
+        assertNull(Transaction.fromApiMap(mapOf("id" to 1)).cryptoTransactionStatus)
+        assertNull(Transaction.fromApiMap(mapOf("id" to 1, "cryptoTransactionStatus" to "mystery")).cryptoTransactionStatus)
+        assertNull(Transaction.fromApiMap(mapOf("id" to 1, "cryptoTransactionStatus" to null)).cryptoTransactionStatus)
+    }
+
+    @Test
     fun sessionTokenResponse_parsesToken() {
         val map = HttpClient.jsonToMap(JSONObject("""{"token":"abc-123"}"""))
         assertEquals("abc-123", SessionTokenResponse.fromApiMap(map).token)
@@ -23,7 +46,8 @@ class ApiResponseModelsTest {
                 {
                   "whitelabelPaymentForm": false,
                   "checkNameWithoutSaveCard": true,
-                  "nameCheckValidationEnabled": true
+                  "nameCheckValidationEnabled": true,
+                  "cryptoEnabled": true
                 }
                 """.trimIndent(),
             ),
@@ -32,6 +56,10 @@ class ApiResponseModelsTest {
         assertFalse(config.whitelabelPaymentForm)
         assertTrue(config.checkNameWithoutSaveCard)
         assertTrue(config.nameCheckValidationEnabled)
+        assertTrue(config.cryptoEnabled)
+
+        assertFalse(SiteConfig.fromApiMap(emptyMap()).cryptoEnabled)
+        assertFalse(SiteConfig.fromApiMap(mapOf("cryptoEnabled" to false)).cryptoEnabled)
     }
 
     @Test

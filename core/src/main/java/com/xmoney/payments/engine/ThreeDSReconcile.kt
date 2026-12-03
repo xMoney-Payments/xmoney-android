@@ -2,14 +2,19 @@ package com.xmoney.payments.engine
 
 import com.xmoney.payments.model.PaymentError
 import com.xmoney.payments.model.Transaction
+import com.xmoney.payments.model.TransactionCryptoStatus
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.cancellation.CancellationException
 
 internal const val THREE_DS_CANCEL_RECONCILE_GRACE_MS: Long = 4_000L
 
 /** After a close once the shopper went to the bank app, or after a renderer crash. Long enough for an approval that just landed. */
 internal const val THREE_DS_BANK_HANDOFF_CANCEL_GRACE_MS: Long = 30_000L
+
+/** Longest the last transaction read may take before the payment is reported as it stands. */
+internal const val FINAL_READ_TIMEOUT_MS: Long = 5_000L
 
 internal const val THREE_DS_INSECURE_REDIRECT_MESSAGE: String = "Insecure authentication redirect"
 
@@ -72,17 +77,62 @@ internal suspend fun reconcileCanceledThreeDS(
     pollDeferred: Deferred<EngineResult>,
     graceMs: Long = THREE_DS_CANCEL_RECONCILE_GRACE_MS,
 ): EngineResult {
-    val immediate = runCatching { fetchTransaction() }.getOrNull()
-    if (immediate != null && isTransactionComplete(immediate)) {
+    val immediate = fetchTransactionBounded(fetchTransaction)
+    val immediateResult = immediate?.let { terminalCancelResult(it) }
+    if (immediate != null && immediateResult != null) {
         pollDeferred.cancel()
-        return resultFromTransaction(immediate)
+        return immediateResult
     }
-    return try {
+    val polled = try {
         withTimeout(graceMs) { pollDeferred.await() }
     } catch (_: TimeoutCancellationException) {
         pollDeferred.cancel()
-        EngineResult(EngineResult.Status.CANCELED, null, null, null)
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        // A failed poll must not hide a payment that went through. Read the transaction once more.
+        null
     }
+    if (polled != null) {
+        return polled
+    }
+
+    // Grace ran out. Read once more so a crypto transfer that went on-chain meanwhile is not reported as canceled.
+    val latest = fetchTransactionBounded(fetchTransaction) ?: immediate
+    val latestResult = latest?.let { terminalCancelResult(it) }
+    if (latest != null && latestResult != null) {
+        return latestResult
+    }
+    return EngineResult(EngineResult.Status.CANCELED, null, null, null)
+}
+
+/** A finished payment wins over a crypto transfer that is still confirming. */
+private fun terminalCancelResult(tx: Transaction): EngineResult? = cryptoFallbackResult(tx)
+
+/**
+ * What to report for a crypto transaction when the poll could not settle it: the finished payment, or
+ * [EngineResult.Status.PROCESSING] when the transfer is on-chain (`processing`) or already `succeeded` but the
+ * transaction status has not caught up. `null` means nothing was paid.
+ */
+internal fun cryptoFallbackResult(tx: Transaction): EngineResult? = when {
+    isTransactionComplete(tx) -> resultFromTransaction(tx)
+    tx.cryptoTransactionStatus == TransactionCryptoStatus.PROCESSING ||
+        tx.cryptoTransactionStatus == TransactionCryptoStatus.SUCCEEDED ->
+        EngineResult(EngineResult.Status.PROCESSING, tx, null, null)
+    else -> null
+}
+
+/** One transaction read that gives up after [timeoutMs] and returns null on any error. */
+internal suspend fun fetchTransactionBounded(
+    fetchTransaction: suspend () -> Transaction,
+    timeoutMs: Long = FINAL_READ_TIMEOUT_MS,
+): Transaction? = try {
+    withTimeout(timeoutMs) { fetchTransaction() }
+} catch (e: CancellationException) {
+    if (e is TimeoutCancellationException) null else throw e
+} catch (_: Throwable) {
+    null
 }
 
 /** Like [reconcileCanceledThreeDS], but the shopper did not cancel, so running out of time is a 3DS error. */
@@ -92,15 +142,23 @@ internal suspend fun waitForPollOrFail(
     graceMs: Long,
     message: String,
 ): EngineResult {
-    val immediate = runCatching { fetchTransaction() }.getOrNull()
-    if (immediate != null && isTransactionComplete(immediate)) {
+    val immediate = fetchTransactionBounded(fetchTransaction)
+    val immediateResult = immediate?.let { cryptoFallbackResult(it) }
+    if (immediateResult != null) {
         pollDeferred.cancel()
-        return resultFromTransaction(immediate)
+        return immediateResult
     }
-    return try {
+    val polled = try {
         withTimeout(graceMs) { pollDeferred.await() }
     } catch (_: TimeoutCancellationException) {
         pollDeferred.cancel()
-        throw PaymentError.ThreeDS(message)
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
     }
+    if (polled != null) return polled
+    fetchTransactionBounded(fetchTransaction)?.let { cryptoFallbackResult(it) }?.let { return it }
+    throw PaymentError.ThreeDS(message)
 }

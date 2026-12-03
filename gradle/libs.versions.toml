@@ -3,6 +3,7 @@ agp = "8.5.2"
 kotlin = "2.0.21"
 mavenPublish = "0.34.0"
 dokka = "2.2.0"
+binary-compatibility-validator = "0.17.0"
 compileSdk = "36"
 minSdk = "23"
 targetSdk = "36"
@@ -54,3 +55,4 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-parcelize = { id = "org.jetbrains.kotlin.plugin.parcelize", version.ref = "kotlin" }
 maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "mavenPublish" }
 dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
+binary-compatibility-validator = { id = "org.jetbrains.kotlinx.binary-compatibility-validator", version.ref = "binary-compatibility-validator" }

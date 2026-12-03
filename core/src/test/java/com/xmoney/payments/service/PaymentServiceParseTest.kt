@@ -219,6 +219,43 @@ class PaymentServiceParseTest {
     }
 
     @Test
+    fun parseTreatsCryptoRedirectAsNeeds3DS() {
+        val map = HttpClient.jsonToMap(
+            JSONObject(
+                """
+                {
+                  "code": 201,
+                  "message": "Created",
+                  "data": {
+                    "orderId": 201342,
+                    "transactionId": 728772,
+                    "is3d": 1,
+                    "isRedirect": true,
+                    "redirect": {
+                      "url": "https://pay.example/crypto",
+                      "formMethod": "GET",
+                      "params": {}
+                    },
+                    "customerId": 63393
+                  }
+                }
+                """.trimIndent(),
+            ),
+        )
+        val parsed = service.parse(ConfirmPaymentResponse.fromApiMap(map))
+        val submission = parsed.submission
+        assertTrue(submission is PaymentSubmissionResult.Needs3DS)
+        submission as PaymentSubmissionResult.Needs3DS
+        assertEquals(
+            "https://pay.example/crypto",
+            submission.url,
+        )
+        assertEquals("GET", submission.formMethod)
+        assertTrue(submission.params.isEmpty())
+        assertEquals("728772", parsed.transactionId)
+    }
+
+    @Test
     fun parseAcceptsString201CodeAsNeeds3DS() {
         val map = HttpClient.jsonToMap(
             JSONObject(
@@ -281,7 +318,70 @@ class PaymentServiceParseTest {
     }
 
     @Test
-    fun parse201WithoutChallengeUrlThrowsThreeDS() {
+    fun parse201FlagsWithoutAnyUrlFallsBackToTransactionPolling() {
+        val parsed = service.parse(flagsResponse(extraData = ""))
+        val submission = parsed.submission as PaymentSubmissionResult.Transaction
+        assertEquals("7", submission.id)
+        assertEquals("7", parsed.transactionId)
+    }
+
+    @Test
+    fun parse201FlagsWithoutAnyUrlUsesBackUrlWhenPresent() {
+        val parsed = service.parse(
+            flagsResponse(
+                extraData = """, "orderRequest": {"processing": {"backUrl": "https://shop.example/back"}}""",
+            ),
+        )
+        val submission = parsed.submission as PaymentSubmissionResult.Redirect
+        assertTrue(submission.url.startsWith("https://shop.example/back"))
+        assertEquals("7", parsed.transactionId)
+    }
+
+    @Test
+    fun parse201FlagsWithUnusableUrlStillThrowsThreeDS() {
+        try {
+            service.parse(flagsResponse(extraData = """, "redirectUrl": "http://acs.example/challenge""""))
+            fail("expected THREE_DS_ERROR")
+        } catch (e: PaymentError.ThreeDS) {
+            assertEquals("THREE_DS_ERROR", e.code)
+        }
+    }
+
+    @Test
+    fun parseNonHttpsUrlWithoutFlagsFallsBackToBackUrl() {
+        val map = HttpClient.jsonToMap(
+            JSONObject(
+                """
+                {
+                  "code": 200,
+                  "data": {
+                    "transactionId": 12,
+                    "redirectUrl": "http://shop.example/return",
+                    "orderRequest": {"processing": {"backUrl": "https://shop.example/back"}}
+                  }
+                }
+                """.trimIndent(),
+            ),
+        )
+        val parsed = service.parse(ConfirmPaymentResponse.fromApiMap(map))
+        val submission = parsed.submission as PaymentSubmissionResult.Redirect
+        assertTrue(submission.url.startsWith("https://shop.example/back"))
+        assertEquals("12", parsed.transactionId)
+    }
+
+    @Test
+    fun parseNonHttpsUrlWithoutFlagsOrBackUrlPollsTheTransaction() {
+        val map = HttpClient.jsonToMap(
+            JSONObject(
+                """{"code": 200, "data": {"transactionId": 13, "redirectUrl": "myapp://return"}}""",
+            ),
+        )
+        val parsed = service.parse(ConfirmPaymentResponse.fromApiMap(map))
+        val submission = parsed.submission as PaymentSubmissionResult.Transaction
+        assertEquals("13", submission.id)
+    }
+
+    private fun flagsResponse(extraData: String): ConfirmPaymentResponse {
         val map = HttpClient.jsonToMap(
             JSONObject(
                 """
@@ -292,17 +392,13 @@ class PaymentServiceParseTest {
                     "transactionId": 7,
                     "is3d": 1,
                     "isRedirect": true
+                    $extraData
                   }
                 }
                 """.trimIndent(),
             ),
         )
-        try {
-            service.parse(ConfirmPaymentResponse.fromApiMap(map))
-            fail("expected THREE_DS_ERROR")
-        } catch (e: PaymentError.ThreeDS) {
-            assertEquals("THREE_DS_ERROR", e.code)
-        }
+        return ConfirmPaymentResponse.fromApiMap(map)
     }
 
     private fun assertFalseHttps(url: String) {

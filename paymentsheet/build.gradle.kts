@@ -23,6 +23,9 @@ android {
         compose = true
     }
 
+    // One shared copy of the contract vectors for every module.
+    sourceSets["test"].resources.srcDir(rootProject.layout.projectDirectory.dir("test-vectors"))
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
@@ -61,6 +64,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")
     testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.compose.ui.test.manifest)
 }
 
 apply(from = rootProject.file("gradle/maven-publishing.gradle"))

@@ -1,5 +1,6 @@
 package com.xmoney.example.samples
 
+import com.xmoney.example.isLocalRefusal
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -109,8 +110,7 @@ private fun UpdateOrderSampleScreen(activity: FragmentActivity) {
                 savedCards = SavedCardsConfig(enabled = true),
             ),
             options = OptionsConfig(
-                style = style,
-                appearance = appearance,
+                appearance = appearance.copy(colorScheme = style),
             ),
         )
     }
@@ -120,7 +120,7 @@ private fun UpdateOrderSampleScreen(activity: FragmentActivity) {
         onResult = { result ->
             lastResult = result
             // A failed first load emits no Ready: open the gate onto the SDK failure text.
-            if (result is PaymentResult.Failed) {
+            if (result is PaymentResult.Failed && !isLocalRefusal(result)) {
                 ready = true
                 loadFailed = true
             }
@@ -128,11 +128,11 @@ private fun UpdateOrderSampleScreen(activity: FragmentActivity) {
     )
 
     LaunchedEffect(appearance) { embedded.updateAppearance(appearance) }
-    LaunchedEffect(style) { embedded.updateStyle(style) }
+    LaunchedEffect(style) { embedded.updateAppearance(appearance.copy(colorScheme = style)) }
     LaunchedEffect(wallet) { embedded.updateWalletAppearance(wallet) }
 
     LaunchedEffect(lastResult, embedded.isOrderConsumed) {
-        if (lastResult is PaymentResult.Canceled && !embedded.isOrderConsumed) {
+        if ((lastResult is PaymentResult.Canceled || isLocalRefusal(lastResult)) && !embedded.isOrderConsumed) {
             lastResult = null
         }
     }
