@@ -59,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.xmoney.paymentelement.R
 import com.xmoney.paymentelement.theme.CheckoutTheme
 import com.xmoney.payments.config.Strings
@@ -393,15 +392,12 @@ internal fun SavedCardNotice(
                 theme = theme,
                 fontSize = 14f,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.14).sp,
-                lineHeight = 16f,
             )
             SheetText(
                 body,
                 theme = theme,
                 color = theme.secondaryText,
                 fontSize = 14f,
-                lineHeight = 19.6f,
             )
         }
     }
