@@ -590,7 +590,10 @@ fun PaymentForm(
                                 theme = theme,
                                 showHolderName = true,
                                 holderFirst = true,
-                                showSaveOptIn = config.card.savedCards.optInVisible && !state.orderInfo.isVerifyCard,
+                                showSaveOptIn = config.card.savedCards.optInVisible &&
+                                    !state.orderInfo.isVerifyCard &&
+                                    !state.orderInfo.isSaveCardRequired,
+                                showSaveNotice = state.orderInfo.isSaveCardRequired,
                                 sectionLabel = if (config.card.inputs.isSpaced) {
                                     null
                                 } else {
@@ -612,7 +615,10 @@ fun PaymentForm(
                             theme = theme,
                             showHolderName = true,
                             holderFirst = true,
-                            showSaveOptIn = config.card.savedCards.optInVisible && !state.orderInfo.isVerifyCard,
+                            showSaveOptIn = config.card.savedCards.optInVisible &&
+                                !state.orderInfo.isVerifyCard &&
+                                !state.orderInfo.isSaveCardRequired,
+                            showSaveNotice = state.orderInfo.isSaveCardRequired,
                             sectionLabel = if (config.card.inputs.isSpaced) {
                                 null
                             } else {

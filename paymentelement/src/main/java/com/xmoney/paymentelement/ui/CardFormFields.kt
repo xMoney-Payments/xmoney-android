@@ -364,6 +364,46 @@ internal fun SaveCardCheckbox(
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
+internal fun SavedCardNotice(
+    theme: CheckoutTheme,
+    title: String,
+    body: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .padding(horizontal = 2.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.xmoney_ic_info),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            colorFilter = ColorFilter.tint(theme.primaryText),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            SheetText(
+                title,
+                theme = theme,
+                fontSize = 14f,
+                fontWeight = FontWeight.Bold,
+            )
+            SheetText(
+                body,
+                theme = theme,
+                color = theme.secondaryText,
+                fontSize = 14f,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun ContainedFieldRow(
     theme: CheckoutTheme,
     value: String,
