@@ -129,7 +129,6 @@ fun PaymentElement(
                     onDeleteSaved = { controller.deleteSavedCard(it) },
                     onGooglePay = { controller.startGooglePay() },
                     onBindSubmit = { controller.bindSubmitHandler(it) },
-                    onSubmitBlocked = { controller.reportSubmitBlocked() },
                     modifier = Modifier.fillMaxWidth(),
                     surfaceEpoch = surfaceEpoch,
                     onSurfaceDrawn = {

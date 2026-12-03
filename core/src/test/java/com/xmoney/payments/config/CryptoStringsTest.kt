@@ -12,7 +12,6 @@ class CryptoStringsTest {
         "threeds.openWallet.message",
         "threeds.walletHandoff.title",
         "threeds.walletHandoff.message",
-        "sheet.fieldsUnavailable",
     )
 
     @Test

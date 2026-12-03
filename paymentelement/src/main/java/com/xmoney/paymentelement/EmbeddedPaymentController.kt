@@ -112,14 +112,6 @@ class EmbeddedPaymentController(
         submitHandler?.invoke()
     }
 
-    /**
-     * `confirm()` while the account's field list is unavailable: nothing is sent and the order is not
-     * consumed, so the merchant hears about it instead of a silent no-op.
-     */
-    internal fun reportSubmitBlocked() {
-        onResult(PaymentResult.Failed(PaymentError.InvalidCustomerDetails()))
-    }
-
     internal fun bindSubmitHandler(handler: (() -> Unit)?) {
         submitHandler = handler
     }

@@ -66,11 +66,6 @@ data class SheetState(
      * recurring and auth-only orders are rejected by the backend, so the option is hidden.
      */
     val cryptoOrderSupported: Boolean = true,
-    /**
-     * Customer details are requested for cards but `/inline-checkout/fields` failed twice. Card,
-     * saved-card and crypto pay stay disabled. Google Pay does not need the fields.
-     */
-    val customerDetailsUnavailable: Boolean = false,
     val customerDetailsVisibility: CustomerDetailsVisibility = CustomerDetailsVisibility.Inactive,
     /** Card-form prefill. Empty when no defaults apply. Google Pay does not read this. */
     val customerDetailsDefaults: CustomerDetailsInput = CustomerDetailsInput(),
@@ -110,7 +105,6 @@ class PaymentEngine(
     private var sessionToken: String = ""
     private var nameCheckValidationEnabled: Boolean = false
     private var cryptoEnabled: Boolean = false
-    private var customerDetailsUnavailable: Boolean = false
     private var cachedOrderInfo: OrderPayloadInfo? = null
     private val cachedWalletParams = mutableMapOf<String, WalletParams>()
 
@@ -153,13 +147,23 @@ class PaymentEngine(
         }
         walletTask.await()
         val fetched = fieldsTask.await()
-        customerDetailsUnavailable = fetched.unavailable && config.customerDetails.card
-        if (customerDetailsUnavailable) {
-            SdkLog.w("customer-details", "[customer-details] /inline-checkout/fields is unavailable. Card and crypto pay are disabled.")
+        // A failed fetch is treated as an empty list: nothing is collected and payment still proceeds.
+        val fields = if (fetched.unavailable) {
+            SdkLog.w(
+                "customer-details",
+                "[customer-details] /inline-checkout/fields is unavailable. Collecting no customer details.",
+            )
+            emptyList()
+        } else {
+            fetched.fields
         }
-        val visibility = CustomerDetailsVisibility.resolve(fetched.fields)
+        val visibility = CustomerDetailsVisibility.resolve(fields)
         customerDetailsVisibility = visibility
-        if (config.customerDetails.fields == null && config.customerDetails.anyEnabled && !visibility.isActive) {
+        if (!fetched.unavailable &&
+            config.customerDetails.fields == null &&
+            config.customerDetails.anyEnabled &&
+            !visibility.isActive
+        ) {
             SdkLog.w(
                 "customer-details",
                 "[customer-details] Collection is enabled but /inline-checkout/fields returned no requested fields.",
@@ -175,7 +179,6 @@ class PaymentEngine(
             nameCheckValidationEnabled = nameCheckValidationEnabled,
             cryptoEnabled = cryptoEnabled,
             cryptoOrderSupported = orderInfo.allowsCrypto,
-            customerDetailsUnavailable = customerDetailsUnavailable,
             customerDetailsVisibility = visibility,
             customerDetailsDefaults = defaults,
         )
@@ -206,7 +209,6 @@ class PaymentEngine(
      * ([PaymentError.InvalidCustomerDetails] is a local refusal).
      */
     private fun requireCustomerDetails(input: CustomerDetailsInput?) {
-        if (customerDetailsUnavailable) throw PaymentError.InvalidCustomerDetails()
         if (!collectsCustomerDetails) return
         val details = input ?: throw PaymentError.InvalidCustomerDetails()
         if (!CustomerDetailsValidator.isValid(details, customerDetailsVisibility)) {

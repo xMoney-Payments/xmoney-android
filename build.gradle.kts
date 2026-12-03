@@ -6,6 +6,12 @@ plugins {
     alias(libs.plugins.kotlin.parcelize) apply false
     alias(libs.plugins.maven.publish) apply false
     alias(libs.plugins.dokka) apply false
+    alias(libs.plugins.binary.compatibility.validator)
+}
+
+apiValidation {
+    ignoredProjects.add("example")
+    nonPublicMarkers.add("androidx.annotation.RestrictTo")
 }
 
 // The contract vectors live in test-vectors/test-vectors.json and are added to every module's test

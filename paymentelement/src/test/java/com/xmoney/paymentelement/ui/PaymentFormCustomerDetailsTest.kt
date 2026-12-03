@@ -3,6 +3,7 @@ package com.xmoney.paymentelement.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -198,28 +199,24 @@ class PaymentFormCustomerDetailsTest {
     }
 
     @Test
-    fun unavailableFieldsDisablePayAndExplainWhy() {
-        var paid = false
+    fun unavailableFieldsLeavePayEnabledAndHideDetails() {
+        val crypto = config().copy(paymentMethods = PaymentMethodsConfig(crypto = CryptoConfig(enabled = true)))
         compose.setContent {
             PaymentForm(
-                config = config(),
+                config = crypto,
                 state = sheetState().copy(
                     customerDetailsVisibility = CustomerDetailsVisibility.Inactive,
-                    customerDetailsUnavailable = true,
+                    cryptoEnabled = true,
                 ),
                 isProcessing = false,
-                onPayCard = { _, _ -> paid = true },
+                onPayCard = { _, _ -> },
                 onSelectSaved = { _, _ -> },
                 onGooglePay = {},
             )
         }
-        compose.onNodeWithText(
-            "Card and crypto payments are unavailable right now because required details could not be loaded. " +
-                "Please close this screen and try again.",
-        ).assertIsDisplayed()
-        compose.onNodeWithText("Pay").assertIsNotEnabled()
-        compose.onNodeWithText("Pay").performClick()
-        assertEquals(false, paid)
+        assertEquals(0, compose.onAllNodesWithText("Enter your personal details").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Pay").assertIsEnabled()
+        compose.onNodeWithText("Pay with crypto").assertIsDisplayed()
     }
 
     private fun config() = ResolvedPaymentConfig(

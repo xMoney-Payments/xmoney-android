@@ -99,20 +99,21 @@ class CustomerDetailsEngineTest {
     }
 
     @Test
-    fun fieldsFailureLoadsRetriesOnceAndBlocksCardPayWithoutConsuming() = runBlocking {
-        val blocked = session(card = true, fields = null, fieldsStatus = 500)
-        val state = blocked.bind(intent, activity)
-        assertTrue(state.customerDetailsUnavailable)
+    fun fieldsFailureCollectsNothingAndStillPays() = runBlocking {
+        val failed = session(card = true, fields = null, fieldsStatus = 500, crypto = true)
+        val state = failed.bind(intent, activity)
+        assertTrue(state.cryptoEnabled)
         assertFalse(state.customerDetailsVisibility.isActive)
         assertEquals(2, paths.count { it.contains("inline-checkout/fields") })
 
-        val result = blocked.submitNewCard(card, NoThreeDS, CustomerDetailsInput(email = "a@b.co"))
-        assertEquals(PaymentError.INVALID_CUSTOMER_DETAILS, result.errorMessage)
-        assertLocalRefusalKeepsOrderUsable(blocked)
+        val result = failed.submitNewCard(card, NoThreeDS, CustomerDetailsInput(email = "a@b.co"))
+        assertEquals(EngineResult.Status.COMPLETE, result.status)
+        val body = paymentBodies.single()
+        assertFalse(body.contains("customerDetails"))
+        assertTrue(body.contains("cardNumber"))
 
         val open = session(card = false, fields = null, fieldsStatus = 500)
         val openState = open.bind(intent, activity)
-        assertFalse(openState.customerDetailsUnavailable)
         assertFalse(openState.customerDetailsVisibility.isActive)
     }
 
@@ -120,7 +121,6 @@ class CustomerDetailsEngineTest {
     fun fieldsRecoverOnTheRetry() = runBlocking {
         val session = session(card = true, fields = null, fieldsFailuresBeforeSuccess = 1)
         val state = session.bind(intent, activity)
-        assertFalse(state.customerDetailsUnavailable)
         assertTrue(state.customerDetailsVisibility.isActive)
         assertEquals(2, paths.count { it.contains("inline-checkout/fields") })
     }
@@ -133,6 +133,7 @@ class CustomerDetailsEngineTest {
     }
 
     private val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val paymentBodies = java.util.Collections.synchronizedList(mutableListOf<String>())
 
     private fun assertLocalRefusalKeepsOrderUsable(session: PaymentSession) {
         assertFalse(session.isOrderConsumed)
@@ -187,6 +188,12 @@ class CustomerDetailsEngineTest {
                     } else {
                         MockResponse().setResponseCode(if (fieldsStatus == 200) 500 else fieldsStatus).setBody("""{"message":"no"}""")
                     }
+                path.contains("payment-request") -> {
+                    paymentBodies += request.body.readUtf8()
+                    MockResponse().setBody("""{"code":200,"data":{"transactionId":"tx-1"}}""")
+                }
+                path.contains("transactions/") ->
+                    MockResponse().setBody("""{"transactionId":"tx-1","transactionStatus":"complete-ok"}""")
                 else -> MockResponse().setBody("{}")
             }
         }

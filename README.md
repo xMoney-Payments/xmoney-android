@@ -52,8 +52,7 @@ Put only a **publishable** `publicKey` (`pk_test_…` / `pk_live_…`) in the ap
 
 - `Appearance` replaces `AppearanceConfig`, `AppearanceColors`, `PrimaryButtonConfig`, `UserInterfaceStyle`, `OptionsConfig.style`, and `updateStyle`.
 - `EmbeddedPaymentController.payWithCard` and `paySavedCard` are internal. Use `confirm()` or the built-in Pay button.
-- `PaymentResult.Processing(transaction)` is a new subclass, and `PaymentError.InvalidCustomerDetails` has the code `CUSTOMER_DETAILS_INVALID`. Handle both in exhaustive `when` expressions.
-- The save-card checkbox starts unchecked. Nothing is saved unless the shopper ticks it.
+- `PaymentResult.Processing(transaction)` is a new subclass. Add it to exhaustive `when` expressions. `PaymentError.InvalidCustomerDetails` (`CUSTOMER_DETAILS_INVALID`) and `PaymentError.MethodUnavailable` are new subclasses of `Payment`.
 
 ## Checkout flow
 
@@ -121,6 +120,8 @@ Order checksums are **one-shot**. After a consumed result the bound order cannot
 | ------------------------------------------------------- | --------------- | -------------------------------------------- |
 | `Complete`                                              | Yes             | New `PaymentIntent` for another payment      |
 | `Failed`                                                | Yes             | New `PaymentIntent`                          |
+| `Failed` before anything was sent (`PaymentError.InvalidCustomerDetails`, `PaymentError.MethodUnavailable`, for example crypto not allowed for the order) | No | Check `isOrderConsumed` on the embedded controller, or the error type, then pay again with the **same** intent. Payment Sheet keeps invalid details on screen instead of returning them. A crypto refusal is returned as `Failed` and does not consume the order |
+| `Processing` (crypto, awaiting confirmation)            | Yes             | Poll the transaction from your backend; no retry |
 | `Canceled` **after** pay / 3DS started                  | Yes             | New `PaymentIntent`                          |
 | Sheet closed **before** pay (header, back, drag, scrim) | No              | Present the **same** intent again            |
 | Google Pay wallet dismissed **before** authorization    | No              | Present / tap again with the **same** intent |
@@ -168,7 +169,7 @@ The sheet keeps its loading coin up until the form and, when offered, the Google
 
 ### Customer details
 
-`customerDetails` asks the shopper for the fields your account requires. Pass `fields` to replace that list; a flag left off is not collected. The list is requested once more after a short pause if the first attempt fails. If it still cannot be loaded and `customerDetails.card` is on, card, saved-card, and crypto Pay are disabled with a short inline message (Google Pay still works, but sends no customer details because the field list is unknown), and nothing is sent. A fix is a fresh load of the sheet or element. `defaultValues` prefills the card form. Blank text and values that are not in the country, region, or phone lists are ignored. Google Pay does not use them.
+`customerDetails` asks the shopper for the fields your account requires. Pass `fields` to replace that list; a flag left off is not collected. The list is requested once more after a short pause if the first attempt fails. If it still cannot be loaded, no customer details are collected and payment proceeds. `defaultValues` prefills the card form. Blank text and values that are not in the country, region, or phone lists are ignored. Google Pay does not use them.
 
 ```kotlin
 PaymentConfig(
@@ -371,9 +372,9 @@ Handoffs to a wallet app use wallet wording instead of bank wording.
 
 #### Crypto results
 
-The payment webhook is the source of truth for a crypto payment. The shopper stays on the hosted crypto page until the payment is final, which can take from about 30 seconds to 5 minutes. The SDK does not extend its reconcile timings for crypto. When the shopper closes the page, the SDK reads the transaction. If `Transaction.cryptoTransactionStatus` is `PROCESSING` (the shopper submitted the transfer on-chain and it is waiting for confirmation), the SDK delivers `PaymentResult.Processing(transaction)` and consumes the order. A `SUCCEEDED` status that the transaction has not caught up with is reported the same way, and so is a result that cannot be read in time (poll timeout or failed status request) while the transfer is `PROCESSING`. The SDK stops there. Your backend polls the transaction (or waits for the webhook) for the final result.
+The payment webhook is the source of truth for a crypto payment. The shopper stays on the hosted crypto page until the payment is final, which can take from about 30 seconds to 5 minutes. When the shopper closes the page, the SDK reads the transaction. If `Transaction.cryptoTransactionStatus` is `PROCESSING` (the shopper submitted the transfer on-chain and it is waiting for confirmation), the SDK delivers `PaymentResult.Processing(transaction)` and consumes the order. A `SUCCEEDED` status that the transaction has not caught up with is reported the same way, and so is a result that cannot be read in time (poll timeout or failed status request) while the transfer is `PROCESSING`. The SDK stops there. Your backend polls the transaction (or waits for the webhook) for the final result.
 
-Any other crypto status (`REQUIRES_ACTION`, `REQUIRES_PAYMENT_METHOD`, and so on) still delivers `PaymentResult.Canceled`. A `Canceled` can still settle if the transfer started after the check, so confirm the order from your backend (webhook), not from `PaymentResult.Canceled`.
+Any other crypto status (`REQUIRES_ACTION`, `REQUIRES_PAYMENT_METHOD`, and so on) delivers `PaymentResult.Canceled`. A `Canceled` can still settle if the transfer started after the check, so confirm the order from your backend (webhook), not from `PaymentResult.Canceled`.
 
 ## Configuration
 
@@ -478,6 +479,8 @@ The example talks to a demo backend with `API_KEY` in the app. **Do not ship tha
 ```
 
 Contract tests read `test-vectors/test-vectors.json`.
+
+`./gradlew apiCheck` fails when a public declaration changes. After an intentional change, run `./gradlew apiDump` and commit the updated `.api` files.
 
 ## Support
 

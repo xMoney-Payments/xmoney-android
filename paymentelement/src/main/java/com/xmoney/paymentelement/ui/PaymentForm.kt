@@ -121,8 +121,6 @@ fun PaymentForm(
     isOrderConsumed: Boolean = false,
     isUpdatingOrder: Boolean = false,
     onBindSubmit: ((() -> Unit) -> Unit)? = null,
-    /** Called when a submit arrives while the account's field list could not be loaded (via `confirm()`). */
-    onSubmitBlocked: () -> Unit = {},
     surfaceEpoch: Int = 0,
     onSurfaceDrawn: () -> Unit = {},
     /** The sheet resolves the theme once and passes it down. Embedded callers leave it null. */
@@ -218,8 +216,6 @@ fun PaymentForm(
         }
     }
     val showCrypto = config.paymentMethods.crypto.enabled && state.cryptoEnabled && state.cryptoOrderSupported
-    // Fields failed to load: card, saved-card and crypto pay stay off. Google Pay does not need them.
-    val fieldsUnavailable = state.customerDetailsUnavailable
     LaunchedEffect(showCrypto) {
         if (!showCrypto && selectedMethod == PaymentMethod.Crypto) {
             selectedMethod = if (hasSavedCards) PaymentMethod.SavedCard else PaymentMethod.NewCard
@@ -253,10 +249,6 @@ fun PaymentForm(
     val detailsOnScreenState = rememberUpdatedState(detailsOnScreen)
 
     val paySelected: () -> Unit = paySelected@{
-        if (fieldsUnavailable) {
-            onSubmitBlocked()
-            return@paySelected
-        }
         val detailsReady = !needsDetails || detailsState.completed
         if (needsDetails && !detailsReady) {
             if (isEditingSavedCards) isEditingSavedCards = false
@@ -652,14 +644,6 @@ fun PaymentForm(
                     }
                 }
 
-                if (fieldsUnavailable && !isEditingSavedCards) {
-                    ErrorBadgeMessage(
-                        Strings.text("sheet.fieldsUnavailable", config.options.locale),
-                        theme,
-                        topPadding = 12.dp,
-                    )
-                }
-
                 if (showCrypto && !isEditingSavedCards) {
                     Spacer(modifier = Modifier.height(12.dp))
                     CryptoOptionPanel(
@@ -734,7 +718,6 @@ fun PaymentForm(
             continueMode = detailsOnScreen,
             editingSavedCards = isEditingSavedCards,
             cryptoMode = selectedMethod == PaymentMethod.Crypto,
-            payBlocked = fieldsUnavailable && !isEditingSavedCards && !detailsOnScreen,
             modifier = if (embedded) Modifier else Modifier.background(theme.background),
         )
         }
@@ -929,7 +912,6 @@ private fun PaymentFormFooter(
     continueMode: Boolean = false,
     editingSavedCards: Boolean = false,
     cryptoMode: Boolean = false,
-    payBlocked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val detailsFooter = continueMode
@@ -966,7 +948,7 @@ private fun PaymentFormFooter(
                 theme = theme,
                 title = payTitle,
                 locale = config.options.locale,
-                enabled = interactionEnabled && !payBlocked,
+                enabled = interactionEnabled,
                 isProcessing = isProcessing,
                 awaitingCancelCheck = awaitingCancelCheck,
                 onClick = onSubmit,
