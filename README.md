@@ -17,6 +17,8 @@ paymentsheet ──► paymentelement ──► payments-core
 
 `paymentelement` does not pull in Google Pay. Add `googlepay` next to it if the embedded form should offer a wallet button.
 
+Crypto is part of Payment Sheet and Payment Element. Turn it on with `paymentMethods.crypto.enabled`.
+
 ## Requirements
 
 - Android Gradle Plugin 8.5+
@@ -27,16 +29,16 @@ paymentsheet ──► paymentelement ──► payments-core
 
 ## Installation
 
-Latest release: **`1.1.0`** ([Maven Central](https://central.sonatype.com/search?q=g:com.xmoney))
+Latest release: **`1.2.0`** ([Maven Central](https://central.sonatype.com/search?q=g:com.xmoney))
 
 ```kotlin
 dependencies {
     // Drop-in sheet (includes Element + Google Pay at runtime)
-    implementation("com.xmoney:paymentsheet:1.1.0")
+    implementation("com.xmoney:paymentsheet:1.2.0")
 
     // Or pick surfaces:
-    // implementation("com.xmoney:paymentelement:1.1.0")
-    // implementation("com.xmoney:googlepay:1.1.0")   // required for wallet in Embedded
+    // implementation("com.xmoney:paymentelement:1.2.0")
+    // implementation("com.xmoney:googlepay:1.2.0")   // required for wallet in Embedded
 }
 ```
 
@@ -44,12 +46,20 @@ dependencies {
 
 Put only a **publishable** `publicKey` (`pk_test_…` / `pk_live_…`) in the app. Create orders on **your server**. Never ship a secret API key.
 
+## Upgrading from 1.1
+
+1.2.0 changes the public API. The migration table is in [CHANGELOG.md](CHANGELOG.md).
+
+- `Appearance` replaces `AppearanceConfig`, `AppearanceColors`, `PrimaryButtonConfig`, `UserInterfaceStyle`, `OptionsConfig.style`, and `updateStyle`.
+- `EmbeddedPaymentController.payWithCard` and `paySavedCard` are internal. Use `confirm()` or the built-in Pay button.
+- `PaymentResult.Processing(transaction)` is a new subclass. Add it to exhaustive `when` expressions. `PaymentError.InvalidCustomerDetails` (`CUSTOMER_DETAILS_INVALID`) and `PaymentError.MethodUnavailable` are new subclasses of `Payment`.
+
 ## Checkout flow
 
 1. Your backend creates an order and returns `payload` + `checksum`.
 2. The app builds a `PaymentIntent` from those two values.
 3. You present Sheet, mount Element, or show Google Pay.
-4. The SDK fetches the session token, collects payment, and runs 3DS if needed.
+4. The SDK fetches the session token and collects payment. A card 3DS challenge, and the hosted crypto page after Continue, open in the same WebView until polling sees a completed payment.
 5. You handle `PaymentResult`. Session tokens are never passed by the merchant.
 
 ```kotlin
@@ -68,6 +78,7 @@ when (result) {
     is PaymentResult.Complete -> { /* result.transaction */ }
     is PaymentResult.Failed -> { /* result.error.code / result.error.message */ }
     PaymentResult.Canceled -> { /* user dismissed; no error payload */ }
+    is PaymentResult.Processing -> { /* crypto transfer is on-chain; result.transaction. Poll for the final result */ }
 }
 ```
 
@@ -109,6 +120,8 @@ Order checksums are **one-shot**. After a consumed result the bound order cannot
 | ------------------------------------------------------- | --------------- | -------------------------------------------- |
 | `Complete`                                              | Yes             | New `PaymentIntent` for another payment      |
 | `Failed`                                                | Yes             | New `PaymentIntent`                          |
+| `Failed` before anything was sent (`PaymentError.InvalidCustomerDetails`, `PaymentError.MethodUnavailable`, for example crypto not allowed for the order) | No | Check `isOrderConsumed` on the embedded controller, or the error type, then pay again with the **same** intent. Payment Sheet keeps invalid details on screen instead of returning them. A crypto refusal is returned as `Failed` and does not consume the order |
+| `Processing` (crypto, awaiting confirmation)            | Yes             | Poll the transaction from your backend; no retry |
 | `Canceled` **after** pay / 3DS started                  | Yes             | New `PaymentIntent`                          |
 | Sheet closed **before** pay (header, back, drag, scrim) | No              | Present the **same** intent again            |
 | Google Pay wallet dismissed **before** authorization    | No              | Present / tap again with the **same** intent |
@@ -153,6 +166,29 @@ sheet.present(activity, intent, onEvent = { /* Ready / Processing */ }, onResult
 ```
 
 The sheet keeps its loading coin up until the form and, when offered, the Google Pay button have pre-drawn, then emits `PaymentSheetEvent.Ready`.
+
+### Customer details
+
+`customerDetails` asks the shopper for the fields your account requires. Pass `fields` to replace that list; a flag left off is not collected. The list is requested once more after a short pause if the first attempt fails. If it still cannot be loaded, no customer details are collected and payment proceeds. `defaultValues` prefills the card form. Blank text and values that are not in the country, region, or phone lists are ignored. Google Pay does not use them.
+
+```kotlin
+PaymentConfig(
+    publicKey = "pk_test…",
+    customerDetails = CustomerDetailsConfig(
+        card = true,       // entry row above the card form
+        googlePay = true,  // billing contact from the Google Pay sheet
+        fields = CustomerDetailsFields(fullName = true, email = true, address = true),
+        defaultValues = CustomerDetailsDefaults(
+            fullName = "Jane Doe",
+            email = "jane@example.com",
+            country = "US",
+            region = "CA",
+        ),
+    ),
+)
+```
+
+Card, saved-card, and crypto Pay stay blocked until those fields are valid when `customerDetails.card` is on. Google Pay requests the billing contact and sends it with the payment. Typed name, email, phone, and address are kept in the screen's saved instance state (`rememberSaveable`) so rotation and process death do not clear them. Card number and CVC are never saved.
 
 While idle, the sheet can be dragged closed. Drag, back, and scrim lock while a charge is in flight. `dismiss()` waits for an in-flight charge; idle close still cancels. A second `present()` while idle replaces the open sheet (the previous present completes with `Canceled`); while a charge is in flight the second `present()` is a no-op. Do not treat that `Canceled` as “leave checkout” if you immediately presented again.
 
@@ -215,11 +251,10 @@ Copy-paste sample: [`UpdateOrderSampleActivity.kt`](example/src/main/java/com/xm
 
 ### Live appearance
 
-`rememberEmbeddedPayment` keeps the controller across appearance changes. Call `updateAppearance` / `updateStyle` / `updateLocale` / `updateWalletAppearance` instead of recreating `PaymentConfig`:
+`rememberEmbeddedPayment` keeps the controller across appearance changes. Call `updateAppearance` / `updateLocale` / `updateWalletAppearance` instead of recreating `PaymentConfig`:
 
 ```kotlin
 LaunchedEffect(appearance) { embedded.updateAppearance(appearance) }
-LaunchedEffect(style) { embedded.updateStyle(style) }
 LaunchedEffect(wallet) { embedded.updateWalletAppearance(wallet) }
 ```
 
@@ -256,7 +291,7 @@ Button(
 ) { Text("Pay") }
 ```
 
-`confirm()` submits the currently selected method (new card or saved card). Google Pay still uses the wallet button. `isInteractionEnabled` is false during `updateOrder` and while a charge is in flight. `EmbeddedEvent.Processing` is the in-flight charge only.
+`confirm()` submits the currently selected method (new card, saved card, or crypto). Google Pay still uses the wallet button. `isInteractionEnabled` is false during `updateOrder` and while a charge is in flight. `EmbeddedEvent.Processing` is the in-flight charge only.
 
 Copy-paste sample: [`EmbeddedPaymentSampleActivity.kt`](example/src/main/java/com/xmoney/example/samples/EmbeddedPaymentSampleActivity.kt) · Merchant CTA: [`MerchantPayButtonSampleActivity.kt`](example/src/main/java/com/xmoney/example/samples/MerchantPayButtonSampleActivity.kt) · XML `ComposeView`: [`EmbeddedViewsSampleActivity.kt`](example/src/main/java/com/xmoney/example/samples/EmbeddedViewsSampleActivity.kt) · Update order: [`UpdateOrderSampleActivity.kt`](example/src/main/java/com/xmoney/example/samples/UpdateOrderSampleActivity.kt)
 
@@ -319,6 +354,28 @@ A new `PaymentIntent` on `GooglePayButton` calls `GooglePayController.updateOrde
 
 Copy-paste sample: [`GooglePaySampleActivity.kt`](example/src/main/java/com/xmoney/example/samples/GooglePaySampleActivity.kt) · Activity API: [`GooglePayActivitySample.kt`](example/src/main/java/com/xmoney/example/samples/GooglePayActivitySample.kt)
 
+## Crypto
+
+Off until `paymentMethods.crypto.enabled`. There is no separate artifact.
+
+```kotlin
+paymentMethods = PaymentMethodsConfig(
+    crypto = CryptoConfig(enabled = true),
+)
+```
+
+Continue opens the hosted page in the same WebView as a 3DS challenge and polls to the same `PaymentResult`. It sends customer details when `customerDetails.card` is on. Closing the page after Continue has started consumes the order.
+
+Crypto is offered only for a purchase order in auth-and-capture mode, and not for verify-card, recurring, or auth-only orders. For any other order the option is hidden, and a direct `confirm()` for crypto is refused before anything is sent (the order is not consumed).
+
+Handoffs to a wallet app use wallet wording instead of bank wording.
+
+#### Crypto results
+
+The payment webhook is the source of truth for a crypto payment. The shopper stays on the hosted crypto page until the payment is final, which can take from about 30 seconds to 5 minutes. When the shopper closes the page, the SDK reads the transaction. If `Transaction.cryptoTransactionStatus` is `PROCESSING` (the shopper submitted the transfer on-chain and it is waiting for confirmation), the SDK delivers `PaymentResult.Processing(transaction)` and consumes the order. A `SUCCEEDED` status that the transaction has not caught up with is reported the same way, and so is a result that cannot be read in time (poll timeout or failed status request) while the transfer is `PROCESSING`. The SDK stops there. Your backend polls the transaction (or waits for the webhook) for the final result.
+
+Any other crypto status (`REQUIRES_ACTION`, `REQUIRES_PAYMENT_METHOD`, and so on) delivers `PaymentResult.Canceled`. A `Canceled` can still settle if the transfer started after the check, so confirm the order from your backend (webhook), not from `PaymentResult.Canceled`.
+
 ## Configuration
 
 ```kotlin
@@ -332,6 +389,7 @@ PaymentConfig(
                 type = WalletButtonType.PAY,
             ),
         ),
+        crypto = CryptoConfig(enabled = true),
     ),
     card = CardConfig(
         savedCards = SavedCardsConfig(enabled = true, optInVisible = true),
@@ -344,12 +402,10 @@ PaymentConfig(
     ),
     options = OptionsConfig(
         locale = "en-US",                // pay-button amount punctuation
-        style = UserInterfaceStyle.AUTOMATIC,
-        appearance = AppearanceConfig(
-            colorsLight = AppearanceColors(/* hex strings */),
-            colorsDark = AppearanceColors(/* hex strings */),
-            borderRadius = 12f,          // card fields + methods container
-            primaryButton = PrimaryButtonConfig(borderRadius = 12f),
+        appearance = Appearance(
+            colorScheme = ColorSchemePreference.AUTOMATIC,
+            brandColor = ThemeColor.of("#1D4ED8"),
+            shape = Shape(corners = Corners.Custom(12.0), pillButtons = false),
         ),
     ),
 )
@@ -366,7 +422,7 @@ PaymentConfig(
 
 Pay uses current field validity, not an empty errors map. Cardholder name is always collected.
 
-**Appearance** — pass `colorsLight` / `colorsDark` so the form matches your chrome. Card fields (condensed box and spaced inputs) use `appearance.borderRadius` (default 16 dp), `appearance.borderWidth`, and `colors.componentBorder`. Pay button radius comes from `appearance.primaryButton.borderRadius` (default a pill, `9999` dp). Pass `12` for a squircle. On a mounted Element, call `updateAppearance` / `updateStyle` / `updateWalletAppearance`. See [`exampleAppearance()`](example/src/main/java/com/xmoney/example/SampleHelpers.kt) for a copy-paste palette.
+**Appearance** — set `brandColor`, `accentColor`, `backgroundColor`, and `neutralTint` (one hex color or a light/dark pair). The pay button uses `brandColor`. Other unset colors are derived. `overrides` (`onBrandColor`, `textColor`, `linkColor`, `borderColor`, `componentColor`, `selectedColor`, `secondaryButtonColor`) are painted as sent. `borders.width` is the idle field stroke, from 0 to 4, default 1. `typography.fontFamily` is resolved with `Typeface.create`, so it finds system families only. `shape.corners` is sharp, default, rounded, or a number from 0 to 24; the methods container defaults to 24. `shape.pillButtons` keeps the pay button fully round. `colorScheme` is automatic, light, or dark. On a mounted Element, call `updateAppearance` / `updateWalletAppearance`. See [`exampleAppearance()`](example/src/main/java/com/xmoney/example/SampleHelpers.kt).
 
 **Cookies** — the 3DS challenge needs WebView cookies. The SDK turns on third-party cookies for its own challenge WebView only and does not call `CookieManager.setAcceptCookie`. If your app turns cookies off app-wide, turn them back on before a payment, or the bank page may fail.
 
@@ -395,7 +451,7 @@ Use only these merchant-facing types:
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Config / models | `PaymentConfig` and nested options, `PaymentIntent` / `OrderCredentials` / `OrderPayload` / `OrderChecksum`, `PaymentResult`, `PaymentError`, `Transaction`                                                     |
 | Payment Sheet   | `PaymentSheet`, `rememberPaymentSheet`, `PaymentSheetEvent`                                                                                                                                                     |
-| Payment Element | `PaymentElement`, `rememberEmbeddedPayment`, `EmbeddedPaymentController` (`updateOrder`, `confirm`, `updateAppearance`, `updateStyle`, `updateLocale`, `updateWalletAppearance`), `EmbeddedEvent`               |
+| Payment Element | `PaymentElement`, `rememberEmbeddedPayment`, `EmbeddedPaymentController` (`updateOrder`, `confirm`, `updateAppearance`, `updateLocale`, `updateWalletAppearance`), `EmbeddedEvent`               |
 | Google Pay      | `GooglePay` (`availability`, `present`, `updateOrder`, `dismiss`), `GooglePayAvailability`, `rememberGooglePay`, `GooglePayButton`, `GooglePayController` (`updateOrder`, `updateAppearance`), `GooglePayEvent` |
 
 Everything else (`HttpClient`, services, 3DS host, `PaymentForm`, theme helpers) is library-internal.
@@ -423,6 +479,8 @@ The example talks to a demo backend with `API_KEY` in the app. **Do not ship tha
 ```
 
 Contract tests read `test-vectors/test-vectors.json`.
+
+`./gradlew apiCheck` fails when a public declaration changes. After an intentional change, run `./gradlew apiDump` and commit the updated `.api` files.
 
 ## Support
 

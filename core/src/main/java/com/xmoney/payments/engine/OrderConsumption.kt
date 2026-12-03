@@ -15,6 +15,7 @@ object OrderConsumption {
         when (status) {
             EngineResult.Status.COMPLETE,
             EngineResult.Status.FAILED,
+            EngineResult.Status.PROCESSING,
             -> true
             EngineResult.Status.CANCELED -> didAuthorize
         }
@@ -31,9 +32,22 @@ object OrderConsumption {
                     PaymentResult.Complete(transaction)
                 }
             }
+            EngineResult.Status.PROCESSING -> {
+                val transaction = result.transaction
+                if (transaction == null) {
+                    val error = PaymentError.Payment("Missing transaction")
+                    PaymentResult.Failed(PaymentError.from(error.code, error.merchantMessage()))
+                } else {
+                    PaymentResult.Processing(transaction)
+                }
+            }
             EngineResult.Status.CANCELED -> PaymentResult.Canceled
             EngineResult.Status.FAILED -> {
-                if (result.errorCode == "CANCELED") {
+                val original = result.error
+                if (original is PaymentError.InvalidCustomerDetails || original is PaymentError.MethodUnavailable) {
+                    // Local refusals keep their specific type; their messages are SDK-authored.
+                    PaymentResult.Failed(original)
+                } else if (result.errorCode == "CANCELED") {
                     PaymentResult.Canceled
                 } else {
                     val error = PaymentError.from(

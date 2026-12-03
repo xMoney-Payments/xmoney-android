@@ -1,6 +1,7 @@
 package com.xmoney.payments.service
 
 import com.xmoney.payments.config.SdkConstants
+import com.xmoney.payments.config.SdkLog
 import com.xmoney.payments.config.PaymentEnvironment
 import com.xmoney.payments.model.CardInput
 import com.xmoney.payments.model.ConfirmPaymentResponse
@@ -14,6 +15,7 @@ import com.xmoney.payments.validation.CardFieldValidators
 import com.xmoney.payments.threeds.ThreeDSUrlAllowlist
 
 import android.content.Context
+import org.json.JSONObject
 @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
 
 class PaymentService(
@@ -21,7 +23,12 @@ class PaymentService(
     private val env: PaymentEnvironment,
     private val context: Context,
 ) {
-    fun cardFields(card: CardInput, orderPayload: String, orderChecksum: String): Map<String, String> {
+    fun cardFields(
+        card: CardInput,
+        orderPayload: String,
+        orderChecksum: String,
+        customerDetails: Map<String, String>? = null,
+    ): Map<String, String> {
         val fields = HashMap<String, String>()
         fields["cardNumber"] = CardFieldValidators.normalizeDigits(card.number)
         fields["cardExpiryMonth"] = card.expiryMonth
@@ -31,15 +38,22 @@ class PaymentService(
         fields["checksum"] = orderChecksum
         if (card.saveCard) fields["saveCard"] = "true"
         card.holderName?.takeIf { it.isNotEmpty() }?.let { fields["cardHolderName"] = it }
+        appendCustomerDetails(fields, customerDetails)
         fields.putAll(DeviceMetadata.fields(context))
         return fields
     }
 
-    fun savedCardFields(cardId: String, orderPayload: String, orderChecksum: String): Map<String, String> {
+    fun savedCardFields(
+        cardId: String,
+        orderPayload: String,
+        orderChecksum: String,
+        customerDetails: Map<String, String>? = null,
+    ): Map<String, String> {
         val fields = HashMap<String, String>()
         fields["jsonRequest"] = orderPayload
         fields["checksum"] = orderChecksum
         fields["cardId"] = cardId
+        appendCustomerDetails(fields, customerDetails)
         fields.putAll(DeviceMetadata.fields(context))
         return fields
     }
@@ -49,19 +63,42 @@ class PaymentService(
         token: String,
         orderPayload: String,
         orderChecksum: String,
+        customerDetails: Map<String, String>? = null,
     ): Map<String, String> {
         val fields = HashMap<String, String>()
         fields["jsonRequest"] = orderPayload
         fields["checksum"] = orderChecksum
         fields["digitalWalletType"] = walletType
         fields["digitalWalletData"] = token
+        appendCustomerDetails(fields, customerDetails)
         fields.putAll(DeviceMetadata.fields(context))
         return fields
     }
 
+    fun cryptoFields(
+        orderPayload: String,
+        orderChecksum: String,
+        customerDetails: Map<String, String>? = null,
+    ): Map<String, String> {
+        val fields = HashMap<String, String>()
+        fields["jsonRequest"] = orderPayload
+        fields["checksum"] = orderChecksum
+        fields["paymentMethod"] = "crypto"
+        appendCustomerDetails(fields, customerDetails)
+        fields.putAll(DeviceMetadata.fields(context))
+        return fields
+    }
+
+    private fun appendCustomerDetails(fields: MutableMap<String, String>, customerDetails: Map<String, String>?) {
+        if (customerDetails.isNullOrEmpty()) return
+        fields["customerDetails"] = JSONObject(customerDetails).toString()
+    }
+
     suspend fun confirmPayment(fields: Map<String, String>): ConfirmPaymentResponse {
         val url = ApiUrl.make(env.secureBaseURL, SdkConstants.CONFIRM_PAYMENT_PATH)
-        return ConfirmPaymentResponse.fromApiMap(http.postMultipart(url, fields))
+        // `Accept: */*` with a browser user agent makes the server answer crypto with HTML (same as iOS).
+        val accept = if (fields["paymentMethod"] == "crypto") HttpClient.JSON_ACCEPT else HttpClient.DEFAULT_ACCEPT
+        return ConfirmPaymentResponse.fromApiMap(http.postMultipart(url, fields, accept))
     }
     @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
 
@@ -71,14 +108,17 @@ class PaymentService(
         val data = result.data
         val transaction = data?.transaction
         val checkoutThreeDS = isCheckoutThreeDS(transaction)
-        val challengeUrl = listOf(
+        val candidates = listOf(
             data?.threeDSFlowUrl,
             if (!checkoutThreeDS) data?.redirectUrl else null,
             transaction?.redirectUrl,
-        ).firstOrNull { !it.isNullOrBlank() && ThreeDSUrlAllowlist.isHttpsChallenge(it) }
-        val requiresThreeDS = checkoutThreeDS || challengeUrl != null || (
-            data != null && (data.is3d || data.isRedirect)
-            )
+        ).filterNotNull().filter { it.isNotBlank() }
+        val challengeUrl = candidates.firstOrNull { ThreeDSUrlAllowlist.isHttpsChallenge(it) }
+        // A usable https URL demands a challenge. The is3d / isRedirect flags only do when they come with a URL
+        // that cannot be used, which throws. Without any URL, or with a URL and no flags, the response falls
+        // back to the back URL or transaction polling.
+        val requiresThreeDS = checkoutThreeDS || challengeUrl != null ||
+            (data != null && (data.is3d || data.isRedirect) && candidates.isNotEmpty())
         if (data == null || !isSuccessCode(result.code, requiresThreeDS)) {
             val message = result.status?.let { "Payment error: $it" }
                 ?: "Invalid payment result"
@@ -90,6 +130,7 @@ class PaymentService(
 
         if (requiresThreeDS) {
             if (challengeUrl != null) {
+                SdkLog.i("xmoney-payment", "redirect host=${android.net.Uri.parse(challengeUrl).host}")
                 val useRedirect = !checkoutThreeDS && challengeUrl == data.redirectUrl
                 val submission = if (useRedirect) {
                     PaymentSubmissionResult.Needs3DS(

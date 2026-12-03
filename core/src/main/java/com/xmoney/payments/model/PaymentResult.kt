@@ -70,6 +70,24 @@ data class TransactionCustomer(
     }
 }
 
+/** Status of the provider payment behind a crypto transaction. */
+enum class TransactionCryptoStatus(val raw: String) {
+    /** The payment failed or was not completed; the customer can pay again. */
+    REQUIRES_PAYMENT_METHOD("requires_payment_method"),
+    REQUIRES_CONFIRMATION("requires_confirmation"),
+    /** Waiting for the customer to pay from their wallet. */
+    REQUIRES_ACTION("requires_action"),
+    /** The customer submitted the payment on-chain; waiting for its confirmation. */
+    PROCESSING("processing"),
+    SUCCEEDED("succeeded"),
+    CANCELED("canceled"),
+    ;
+
+    companion object {
+        internal fun fromRaw(raw: String?): TransactionCryptoStatus? = raw?.trim()?.lowercase()?.let { key -> entries.firstOrNull { it.raw == key } }
+    }
+}
+
 @Parcelize
 data class Transaction(
     val id: String?,
@@ -80,6 +98,8 @@ data class Transaction(
     val externalOrderId: String? = null,
     val description: String? = null,
     val customerData: TransactionCustomer? = null,
+    /** Set for crypto payments only. Null when the API omits it or sends an unknown value. */
+    val cryptoTransactionStatus: TransactionCryptoStatus? = null,
 ) : Parcelable {
     val isComplete: Boolean
         get() = status?.contains("complete") == true
@@ -102,6 +122,7 @@ data class Transaction(
                 externalOrderId = map["externalOrderId"] as? String,
                 description = map["description"] as? String,
                 customerData = customerMap?.let { TransactionCustomer.fromApiMap(it) },
+                cryptoTransactionStatus = TransactionCryptoStatus.fromRaw(map["cryptoTransactionStatus"] as? String),
             )
         }
 
@@ -118,4 +139,10 @@ sealed class PaymentResult {
     data class Complete(val transaction: Transaction) : PaymentResult()
     data class Failed(val error: PaymentError) : PaymentResult()
     data object Canceled : PaymentResult()
+
+    /**
+     * The shopper left a crypto payment that is already on-chain. The order is consumed.
+     * Poll the transaction from your backend for the final result.
+     */
+    data class Processing(val transaction: Transaction) : PaymentResult()
 }

@@ -22,8 +22,8 @@ android {
         applicationId = "com.xmoney.example"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         buildConfigField(
             "String",
@@ -72,6 +72,14 @@ android {
     }
 }
 
+// The Compose test host activity is declared in the debug manifest only (not exported, never shipped),
+// so unit tests run against the debug variant.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.enableUnitTest = false
+    }
+}
+
 // Local modules by default. To verify the published Maven artifacts:
 //   ./gradlew :example:assembleDebug -PuseMavenSdk
 //   ./gradlew :example:assembleDebug -PuseMavenSdk=true
@@ -79,7 +87,7 @@ val useMavenSdk = providers.gradleProperty("useMavenSdk")
     .map { it.isEmpty() || it.equals("true", ignoreCase = true) }
     .orElse(false)
     .get()
-val publishedSdkVersion = "1.1.0"
+val publishedSdkVersion = "1.2.0"
 
 dependencies {
     if (useMavenSdk) {
@@ -111,5 +119,5 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
-    debugImplementation(libs.compose.ui.test.manifest)
+    testImplementation(libs.compose.ui.test.manifest)
 }

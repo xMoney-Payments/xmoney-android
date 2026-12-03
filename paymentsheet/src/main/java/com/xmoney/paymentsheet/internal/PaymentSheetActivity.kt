@@ -8,6 +8,7 @@ import androidx.fragment.app.FragmentActivity
 import com.xmoney.payments.config.ResolvedPaymentConfig
 import com.xmoney.payments.engine.EngineResult
 import com.xmoney.payments.engine.OrderConsumption
+import com.xmoney.payments.model.PaymentError
 import com.xmoney.payments.model.Transaction
 import kotlinx.parcelize.Parcelize
 
@@ -111,20 +112,38 @@ data class ParcelableResult(
     val transaction: Transaction?,
     val errorCode: String?,
     val errorMessage: String?,
+    /** Keeps the type of a local refusal, which the code and message alone cannot restore. */
+    val localRefusal: String? = null,
 ) : Parcelable {
-    fun toResult(): EngineResult = EngineResult(
-        status = EngineResult.Status.entries.first { it.raw == status },
-        transaction = transaction,
-        errorCode = errorCode,
-        errorMessage = errorMessage,
-    )
+    fun toResult(): EngineResult {
+        val refusal = when (localRefusal) {
+            METHOD_UNAVAILABLE -> PaymentError.MethodUnavailable(errorMessage ?: PaymentError.GENERIC_PAYMENT)
+            INVALID_CUSTOMER_DETAILS -> PaymentError.InvalidCustomerDetails()
+            else -> null
+        }
+        if (refusal != null) return EngineResult.failed(refusal)
+        return EngineResult(
+            status = EngineResult.Status.entries.first { it.raw == status },
+            transaction = transaction,
+            errorCode = errorCode,
+            errorMessage = errorMessage,
+        )
+    }
 
     companion object {
+        private const val METHOD_UNAVAILABLE = "methodUnavailable"
+        private const val INVALID_CUSTOMER_DETAILS = "invalidCustomerDetails"
+
         fun from(result: EngineResult): ParcelableResult = ParcelableResult(
             status = result.status.raw,
             transaction = result.transaction,
             errorCode = result.errorCode,
             errorMessage = result.errorMessage,
+            localRefusal = when (result.error) {
+                is PaymentError.MethodUnavailable -> METHOD_UNAVAILABLE
+                is PaymentError.InvalidCustomerDetails -> INVALID_CUSTOMER_DETAILS
+                else -> null
+            },
         )
     }
 }

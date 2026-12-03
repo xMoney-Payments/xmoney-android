@@ -47,7 +47,12 @@ class HttpClient(
         }
     }
 
-    suspend fun postMultipart(url: String, fields: Map<String, String>): Map<String, Any?> =
+    /** [accept] overrides the browser `Accept` header; crypto asks for JSON explicitly. */
+    suspend fun postMultipart(
+        url: String,
+        fields: Map<String, String>,
+        accept: String = DEFAULT_ACCEPT,
+    ): Map<String, Any?> =
         withContext(io) {
             val boundary = "xmoney-${UUID.randomUUID()}"
             val body = buildMultipartBody(boundary, fields)
@@ -56,6 +61,7 @@ class HttpClient(
                 Request.Builder()
                     .url(url)
                     .apply { withDefaultHeaders() }
+                    .header("Accept", accept)
                     .post(body.toRequestBody(mediaType))
                     .build(),
             )
@@ -91,17 +97,21 @@ class HttpClient(
     private fun executeSync(request: Request, exposingStatus: Boolean = false): Map<String, Any?> {
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            val json = runCatching { jsonToMap(JSONObject(text)) }.getOrDefault(emptyMap())
             if (!response.isSuccessful) {
                 val error = PaymentError.Network()
                 if (exposingStatus) throw HttpStatusException(response.code, error)
                 throw error
             }
-            return json
+            if (text.isBlank()) return emptyMap()
+            // An HTML page (captive portal, wrong content negotiation) must not read as an empty success.
+            return runCatching { jsonToMap(JSONObject(text)) }.getOrElse { throw PaymentError.Network() }
         }
     }
 
     companion object {
+        const val DEFAULT_ACCEPT = "*/*"
+        const val JSON_ACCEPT = "application/json"
+
         private val sharedOkHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .callTimeout(60, TimeUnit.SECONDS)

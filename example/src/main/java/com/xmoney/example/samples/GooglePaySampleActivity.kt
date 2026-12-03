@@ -1,5 +1,6 @@
 package com.xmoney.example.samples
 
+import com.xmoney.example.isLocalRefusal
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -86,8 +87,7 @@ private fun GooglePaySampleScreen(activity: FragmentActivity) {
                 savedCards = SavedCardsConfig(enabled = false),
             ),
             options = OptionsConfig(
-                style = style,
-                appearance = appearance,
+                appearance = appearance.copy(colorScheme = style),
             ),
         )
     }
@@ -97,7 +97,7 @@ private fun GooglePaySampleScreen(activity: FragmentActivity) {
         onResult = { result ->
             lastResult = result
             // A failed first load emits no Ready: open the gate onto the SDK failure text.
-            if (result is PaymentResult.Failed) {
+            if (result is PaymentResult.Failed && !isLocalRefusal(result)) {
                 bound = true
                 loadFailed = true
             }

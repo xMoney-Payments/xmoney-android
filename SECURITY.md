@@ -32,6 +32,10 @@ Issues in merchant apps, backends, or non-SDK xMoney products are out of scope h
 - Use sandbox keys during development.
 - Do not log PAN or CVV. The SDK does not; report any suspected leakage of card data immediately.
 
+## Shopper details in saved state
+
+Name, email, phone, and address typed into the personal-details form are kept with `rememberSaveable` in the screen's saved instance state, so a rotation or process death does not wipe them. Card number and CVC are never saved. The saved state is handed to the Android system with the rest of the Activity state, so treat these values as personal data in that bundle.
+
 ## Card data (reality)
 
 Native card entry collects PAN + CVV in memory and sends them over HTTPS to xMoney’s PCI DSS Level 1 backends (`secure*.xmoney.com` for payment; `api-*-next.xmoney.com` for optional account validation).
@@ -40,4 +44,4 @@ Native card entry collects PAN + CVV in memory and sends them over HTTPS to xMon
 
 All SDK network calls use HTTPS to hardcoded xMoney hosts only (no cleartext, no merchant-supplied base URLs).
 
-Certificate pinning is **not** implemented in the SDK. For v1.x we **accept** the residual risk that a compromised device trust store could enable MITM. Revisit pinning if the threat model or merchant compliance requirements change.
+Certificate pinning is **not** implemented in the SDK. For 1.x we **accept** the residual risk that a compromised device trust store could enable MITM. Revisit pinning if the threat model or merchant compliance requirements change.

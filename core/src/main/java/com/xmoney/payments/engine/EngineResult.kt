@@ -11,11 +11,15 @@ data class EngineResult(
     val transaction: Transaction?,
     val errorCode: String?,
     val errorMessage: String?,
+    /** The original error of a local refusal, so the merchant still gets its specific type. */
+    val error: PaymentError? = null,
 ) {
     enum class Status(val raw: String) {
         COMPLETE("complete"),
         FAILED("failed"),
         CANCELED("canceled"),
+        /** Crypto transfer is on-chain and awaiting confirmation. The merchant polls for the final result. */
+        PROCESSING("processing"),
     }
 
     companion object {
@@ -24,6 +28,7 @@ data class EngineResult(
             transaction = null,
             errorCode = error.code,
             errorMessage = error.merchantMessage(),
+            error = error,
         )
 
         fun failed(code: String, message: String): EngineResult = EngineResult(

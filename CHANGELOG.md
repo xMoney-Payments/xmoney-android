@@ -6,6 +6,53 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
+### Breaking changes
+
+- **Appearance.** The old appearance types are removed and replaced by `Appearance`:
+  - Removed: `AppearanceConfig`, `AppearanceColors`, `PrimaryButtonConfig`, `PrimaryButtonColors`, `UserInterfaceStyle`, `OptionsConfig.style`, and `EmbeddedPaymentController.updateStyle`.
+  - `Appearance` has `brandColor`, `accentColor`, `backgroundColor`, `neutralTint`, `overrides`, `typography.fontFamily`, `borders.width`, `shape` (`corners`, `pillButtons`), and `colorScheme`. An empty appearance is the built-in light and dark themes. The methods container radius defaults to 24. Overrides are painted as sent; a debug build logs a contrast problem and does not change the color.
+  - `colors`, `colorsLight`, `colorsDark`, `shapes`, `primaryButton`, and `font.scale` have no direct replacement; see Migration.
+- `EmbeddedPaymentController.payWithCard` and `paySavedCard` are now `internal`. Use `confirm()`, or the built-in Pay button.
+- `PaymentError.InvalidCustomerDetails` is a new subclass of `Payment` with code `CUSTOMER_DETAILS_INVALID`, the same as iOS. `PaymentError.MethodUnavailable` is a new subclass of `Payment` too. An existing `is Payment` branch still matches both. Match the type or the code when you need to tell them apart.
+- New `PaymentResult.Processing(transaction)` subclass. Add a `Processing` branch to any exhaustive `when` over `PaymentResult`.
+
+### Migration
+
+| 1.1 | 1.2 |
+| --- | --- |
+| `OptionsConfig(appearance = AppearanceConfig(colors = …))` | `OptionsConfig(appearance = Appearance(brandColor = …, accentColor = …, backgroundColor = …))` |
+| `AppearanceConfig.colorsLight` / `colorsDark` | `Appearance.overrides` for the exact colors you need, or `colorScheme` to force a scheme |
+| `AppearanceConfig.primaryButton` (`PrimaryButtonConfig` / `PrimaryButtonColors`) | `Appearance.shape.pillButtons`, `Appearance.brandColor`, `Appearance.overrides` |
+| `AppearanceConfig.shapes` | `Appearance.shape.corners` |
+| `AppearanceConfig.font.scale` | Removed. The system font scale applies. |
+| `OptionsConfig(style = UserInterfaceStyle.ALWAYS_DARK)` | `Appearance(colorScheme = ColorSchemePreference.DARK)` |
+| `controller.updateStyle(style)` | `controller.updateAppearance(appearance.copy(colorScheme = …))` |
+| `controller.payWithCard(input)` / `paySavedCard(card)` | `controller.confirm()` |
+| `when (result)` without a `Processing` branch | Handle `PaymentResult.Processing`: the crypto transfer is on-chain and waiting for confirmation. The order is consumed. Do not offer a retry; poll the transaction from your backend (or wait for the webhook). |
+
+### Changed
+
+- SDK log output is off unless the host app is debuggable.
+- The payment form no longer re-resolves the theme on every recomposition.
+
+### Added
+
+- `PaymentConfig.customerDetails` collects shopper details for card and Google Pay. The field list comes from the account, or from `fields` when set, and is requested once more after a short pause if the first attempt fails. If it still cannot be loaded, no customer details are collected and payment proceeds. `defaultValues` prefills the card form. Card, saved-card, and crypto Pay stay blocked until the details are valid when `customerDetails.card` is on. A missing required field fails with `PaymentError.InvalidCustomerDetails` and does not consume the order. A new order rechecks an open details page. Google Pay requests the billing contact.
+- On the details page, text fields are length-limited (name 100, email 254, phone 32, address and city 255). Typed name, email, phone, and address are kept across rotation and process death (`rememberSaveable`). Card number and CVC are never saved. Phone autofill uses the national number. A number starting with `+` is split into country and national number, and the shopper's phone country is carried into the payload. UM (+1), VA (+39), and EH (+212) use those calling codes, and Italian-style numbers (IT, SM, VA) keep their leading zero.
+- `PaymentConfig.paymentMethods.crypto`. Off unless enabled. Continue opens the hosted page.
+- **Crypto results.** The payment webhook is the source of truth for a crypto payment. The shopper stays on the hosted page until the payment is final (about 30 seconds to 5 minutes). `PaymentResult.Canceled` after closing the page can still settle if the transfer had already started; confirm the order from your backend. Crypto is offered only for a purchase order in auth-and-capture mode; it is hidden for verify-card, recurring, and auth-only orders, and a direct crypto confirm is refused without consuming the order (`PaymentError.MethodUnavailable`).
+- Wallet wording for crypto handoffs to an external app, in all six locales.
+- Accessibility: the submit label wraps to two lines, option rows are announced as radio buttons with their selected state, the details entry row is a button that announces its error, and the country, region, and phone-prefix rows have labels.
+- `PaymentError.MethodUnavailable` (a `PaymentError.Payment`). A refusal does not consume the order.
+- `PaymentResult.Processing(transaction)`. When a crypto payment is on-chain and waiting for confirmation, the SDK returns this instead of `Canceled` or a failure. The order is consumed. If waiting for the result times out or the status request fails while the transfer is `PROCESSING`, the result is `Processing` too.
+- `Transaction.cryptoTransactionStatus` (`TransactionCryptoStatus?`): `REQUIRES_PAYMENT_METHOD`, `REQUIRES_CONFIRMATION`, `REQUIRES_ACTION`, `PROCESSING`, `SUCCEEDED`, `CANCELED`. Null when the API omits it or sends an unknown value.
+
+### Fixed
+
+- In dark mode, the remove-card prompt's "Keep it" button shows its label again.
+
 ## [1.1.0] - 2026-10-16
 
 ### Added

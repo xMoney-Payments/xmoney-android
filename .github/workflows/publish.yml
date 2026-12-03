@@ -39,6 +39,9 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Publishing version $VERSION"
 
+      - name: Public API compatibility
+        run: ./gradlew apiCheck --stacktrace
+
       - name: Run unit tests
         run: ./gradlew :core:test :googlepay:test :paymentelement:test :paymentsheet:test --stacktrace
 

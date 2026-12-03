@@ -3,6 +3,7 @@ package com.xmoney.payments.engine
 import com.xmoney.payments.model.PaymentError
 import com.xmoney.payments.engine.EngineResult
 import com.xmoney.payments.model.Transaction
+import com.xmoney.payments.model.TransactionCryptoStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -100,6 +101,73 @@ class ThreeDSReconcileTest {
     }
 
     @Test
+    fun softCancel_immediateProcessing_returnsProcessingWithoutWaiting() = runBlocking {
+        val poll = CompletableDeferred<EngineResult>()
+        val started = System.currentTimeMillis()
+        val result = reconcileCanceledThreeDS(
+            fetchTransaction = {
+                Transaction(id = "t1", status = "in-progress", cryptoTransactionStatus = TransactionCryptoStatus.PROCESSING)
+            },
+            pollDeferred = poll,
+            graceMs = 5_000L,
+        )
+        assertEquals(EngineResult.Status.PROCESSING, result.status)
+        assertEquals("t1", result.transaction?.id)
+        assertTrue(System.currentTimeMillis() - started < 2_000L)
+        assertTrue(poll.isCancelled)
+    }
+
+    @Test
+    fun softCancel_completeWinsOverProcessing() = runBlocking {
+        val poll = CompletableDeferred<EngineResult>()
+        val result = reconcileCanceledThreeDS(
+            fetchTransaction = {
+                Transaction(id = "t1", status = "complete-ok", cryptoTransactionStatus = TransactionCryptoStatus.PROCESSING)
+            },
+            pollDeferred = poll,
+            graceMs = 5_000L,
+        )
+        assertEquals(EngineResult.Status.COMPLETE, result.status)
+    }
+
+    @Test
+    fun softCancel_nonProcessingCryptoStatus_stillCanceled() = runBlocking {
+        val poll = async {
+            delay(10_000L)
+            EngineResult(EngineResult.Status.COMPLETE, Transaction(id = null, status = null), null, null)
+        }
+        val result = reconcileCanceledThreeDS(
+            fetchTransaction = {
+                Transaction(id = "t1", status = "pending", cryptoTransactionStatus = TransactionCryptoStatus.REQUIRES_ACTION)
+            },
+            pollDeferred = poll,
+            graceMs = 50L,
+        )
+        assertEquals(EngineResult.Status.CANCELED, result.status)
+        assertEquals(null, result.transaction)
+    }
+
+    @Test
+    fun softCancel_processingAfterGraceRefetch_returnsProcessing() = runBlocking {
+        val poll = async {
+            delay(10_000L)
+            EngineResult(EngineResult.Status.COMPLETE, Transaction(id = null, status = null), null, null)
+        }
+        var calls = 0
+        val result = reconcileCanceledThreeDS(
+            fetchTransaction = {
+                calls += 1
+                val crypto = if (calls == 1) TransactionCryptoStatus.REQUIRES_ACTION else TransactionCryptoStatus.PROCESSING
+                Transaction(id = "t1", status = "pending", cryptoTransactionStatus = crypto)
+            },
+            pollDeferred = poll,
+            graceMs = 50L,
+        )
+        assertEquals(EngineResult.Status.PROCESSING, result.status)
+        assertEquals(TransactionCryptoStatus.PROCESSING, result.transaction?.cryptoTransactionStatus)
+    }
+
+    @Test
     fun softCancel_immediateFetchFails_fallsThroughToGrace() = runBlocking {
         val poll = async {
             delay(30L)
@@ -152,5 +220,80 @@ class ThreeDSReconcileTest {
             assertEquals(THREE_DS_UNAVAILABLE_MESSAGE, e.message)
         }
         assertTrue(poll.isCancelled)
+    }
+
+    @Test
+    fun softCancel_succeededCryptoStatusIsReportedAsProcessing() = runBlocking {
+        val poll = CompletableDeferred<EngineResult>()
+        val result = reconcileCanceledThreeDS(
+            fetchTransaction = {
+                Transaction(id = "t1", status = "pending", cryptoTransactionStatus = TransactionCryptoStatus.SUCCEEDED)
+            },
+            pollDeferred = poll,
+            graceMs = 50L,
+        )
+        assertEquals(EngineResult.Status.PROCESSING, result.status)
+    }
+
+    @Test
+    fun softCancel_pollErrorDuringGraceStillDoesSecondRead() = runBlocking {
+        val poll = CompletableDeferred<EngineResult>()
+        poll.completeExceptionally(PaymentError.PollTimeout())
+        var reads = 0
+        val result = reconcileCanceledThreeDS(
+            fetchTransaction = {
+                reads++
+                if (reads == 1) {
+                    Transaction(id = "t1", status = "pending", cryptoTransactionStatus = TransactionCryptoStatus.REQUIRES_ACTION)
+                } else {
+                    Transaction(id = "t1", status = "pending", cryptoTransactionStatus = TransactionCryptoStatus.PROCESSING)
+                }
+            },
+            pollDeferred = poll,
+            graceMs = 500L,
+        )
+        assertEquals(2, reads)
+        assertEquals(EngineResult.Status.PROCESSING, result.status)
+    }
+
+    @Test
+    fun cryptoFallback_ignoresTransfersThatAreNotOnChain() {
+        val statuses = listOf(
+            null,
+            TransactionCryptoStatus.REQUIRES_PAYMENT_METHOD,
+            TransactionCryptoStatus.REQUIRES_CONFIRMATION,
+            TransactionCryptoStatus.REQUIRES_ACTION,
+            TransactionCryptoStatus.CANCELED,
+        )
+        for (status in statuses) {
+            val tx = Transaction(id = "t1", status = "pending", cryptoTransactionStatus = status)
+            assertEquals(null, cryptoFallbackResult(tx))
+        }
+    }
+
+    @Test
+    fun fetchTransactionBounded_givesUpWhenTheReadHangs() = runBlocking {
+        val tx = fetchTransactionBounded(
+            fetchTransaction = {
+                delay(10_000L)
+                Transaction(id = "t1", status = "pending")
+            },
+            timeoutMs = 50L,
+        )
+        assertEquals(null, tx)
+    }
+
+    @Test
+    fun waitForPollOrFail_processingTransferIsReportedAsProcessing() = runBlocking {
+        val poll = CompletableDeferred<EngineResult>()
+        val result = waitForPollOrFail(
+            fetchTransaction = {
+                Transaction(id = "t1", status = "pending", cryptoTransactionStatus = TransactionCryptoStatus.PROCESSING)
+            },
+            pollDeferred = poll,
+            graceMs = 50L,
+            message = THREE_DS_UNAVAILABLE_MESSAGE,
+        )
+        assertEquals(EngineResult.Status.PROCESSING, result.status)
     }
 }

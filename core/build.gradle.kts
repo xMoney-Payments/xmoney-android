@@ -19,6 +19,9 @@ android {
         consumerProguardFiles("consumer-rules.pro")
     }
 
+    // One shared copy of the contract vectors for every module.
+    sourceSets["test"].resources.srcDir(rootProject.layout.projectDirectory.dir("test-vectors"))
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
