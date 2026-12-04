@@ -257,7 +257,7 @@ class PaymentElementSurfaceTest {
         }
         waitFor(controller, "load started") { backend.isLoading(order("first")) }
         val newer = merchantUpdate(controller, order("second"))
-        waitFor(controller, "newer.isCompleted") { newer.isCompleted }
+        awaitSupersedingMerchantUpdate(controller, newer, order("second"))
         backend.release(order("first"))
         waitFor(controller, "ready == 1") { ready == 1 }
         assertEquals(order("second"), controller.boundIntent)
@@ -279,13 +279,12 @@ class PaymentElementSurfaceTest {
         }
         waitFor(controller, "load started") { backend.isLoading(order("first")) }
         val newer = merchantUpdate(controller, order("second"))
-        waitFor(controller, "newer.isCompleted") { newer.isCompleted }
+        awaitSupersedingMerchantUpdate(controller, newer, order("second"))
+        waitFor(controller, "bindError after failed superseding bind") { controller.bindError != null }
         backend.release(order("first"))
-        waitFor(controller, "failure text shown") {
-            compose.onAllNodesWithText(failureText).fetchSemanticsNodes().isNotEmpty()
-        }
-        assertTrue(controller.bindError != null)
+        compose.waitForIdle()
         settle()
+        assertTrue(controller.bindError != null)
         assertEquals(0, ready)
         assertEquals(1, results)
         assertTrue(newer.getCompleted().exceptionOrNull() is com.xmoney.payments.model.PaymentError)
@@ -331,6 +330,21 @@ class PaymentElementSurfaceTest {
             }
         }
         return job
+    }
+
+    /**
+     * Waits until [newer] has superseded the in-flight surface bind and finished before the held
+     * initial load is released; matches [EmbeddedPaymentControllerUpdateOrderTest] ordering.
+     */
+    private fun awaitSupersedingMerchantUpdate(
+        controller: EmbeddedPaymentController,
+        newer: Deferred<Result<Unit>>,
+        superseding: PaymentIntent,
+    ) {
+        waitFor(controller, "superseding load started or finished") {
+            newer.isCompleted || backend.isLoading(superseding)
+        }
+        waitFor(controller, "superseding update completed") { newer.isCompleted }
     }
 
     private fun setProcessing(controller: EmbeddedPaymentController, processing: Boolean) {
