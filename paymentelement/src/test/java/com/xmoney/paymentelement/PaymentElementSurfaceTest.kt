@@ -257,6 +257,7 @@ class PaymentElementSurfaceTest {
         }
         waitFor(controller, "load started") { backend.isLoading(order("first")) }
         val newer = merchantUpdate(controller, order("second"))
+        waitFor(controller, "newer.isCompleted") { newer.isCompleted }
         backend.release(order("first"))
         waitFor(controller, "ready == 1") { ready == 1 }
         assertEquals(order("second"), controller.boundIntent)
